@@ -158,7 +158,8 @@ internal sealed class AgentToolInvocationFilter(
 
         return new(name, text, entity?.Display)
         {
-            Details = entity?.Details
+            Details = entity?.Details,
+            FinProject = entity?.FinProject
         };
     }
 

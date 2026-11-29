@@ -16,6 +16,8 @@ internal static partial class AgentToolActionPreview
 {
     private const string DurationArgumentName = "duration";
 
+    private const string ProjectArgumentName = "id";
+
     internal static (string RichHtml, string FallbackHtml) Build(AgentPendingAction action, IStringLocalizer localizer, string locale)
     {
         var hint = WebUtility.HtmlEncode(localizer[action.Calls.Length > 1 ? PreviewHintMany : PreviewHint]);
@@ -102,8 +104,23 @@ internal static partial class AgentToolActionPreview
         var newRows = BuildRows(action, [.. action.Arguments.Where(argument => argument != reference)], localizer, locale);
         var rows = new List<PreviewRow>();
 
-        foreach (var oldRow in BuildRows(action, reference.Details!, localizer, locale))
+        var oldRows = BuildRows(action, reference.Details!, localizer, locale);
+
+        // When the update chooses another project, the project the time is accounted for is the one of the new project.
+        // If it is not known, the row is not shown: the project of the old one would mislead
+        var isProjectChanged = oldRows.Exists(
+            oldRow => oldRow.Name is ProjectArgumentName && newRows.Exists(
+                newRow => newRow.Name is ProjectArgumentName &&
+                string.Equals(newRow.RawValue, oldRow.RawValue, StringComparison.OrdinalIgnoreCase) is false));
+
+        foreach (var oldRow in oldRows)
         {
+            if (isProjectChanged && oldRow.Name is AgentEntityCache.FinProjectDetailName &&
+                newRows.Exists(static row => row.Name is AgentEntityCache.FinProjectDetailName) is false)
+            {
+                continue;
+            }
+
             var newRow = newRows.FirstOrDefault(row => string.Equals(row.Name, oldRow.Name, StringComparison.Ordinal));
             if (newRow is null)
             {
@@ -124,7 +141,23 @@ internal static partial class AgentToolActionPreview
                 });
         }
 
-        rows.AddRange(newRows.Where(newRow => rows.TrueForAll(row => string.Equals(row.Name, newRow.Name, StringComparison.Ordinal) is false)));
+        foreach (var newRow in newRows.Where(newRow => rows.TrueForAll(row => string.Equals(row.Name, newRow.Name, StringComparison.Ordinal) is false)))
+        {
+            // The project the time is accounted for keeps its place right after the project row
+            var projectIndex = newRow.Name is AgentEntityCache.FinProjectDetailName
+                ? rows.FindIndex(static row => row.Name is ProjectArgumentName)
+                : -1;
+
+            if (projectIndex >= 0)
+            {
+                rows.Insert(projectIndex + 1, newRow);
+            }
+            else
+            {
+                rows.Add(newRow);
+            }
+        }
+
         return rows;
     }
 
@@ -159,6 +192,17 @@ internal static partial class AgentToolActionPreview
                 : GetLabel(action, argument, localizer);
 
             rows.Add(new(argument.Name, label, GetValue(argument, localizer, locale), argument.Value));
+
+            // The project the time is accounted for goes right after the lead, the opportunity or the incident
+            if (string.IsNullOrWhiteSpace(argument.FinProject) is false)
+            {
+                rows.Add(
+                    new(
+                        Name: AgentEntityCache.FinProjectDetailName,
+                        Label: Find(localizer, ArgumentPrefix + AgentEntityCache.FinProjectDetailName) ?? AgentEntityCache.FinProjectDetailName,
+                        Value: argument.FinProject,
+                        RawValue: argument.FinProject));
+            }
         }
 
         return rows;

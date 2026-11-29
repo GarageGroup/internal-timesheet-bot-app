@@ -19,6 +19,7 @@ public static class AgentToolActionPreviewTest
             ["Title_create-timesheet"] = "Создать списание",
             ["Arg_date"] = "Дата",
             ["Arg_id"] = "Проект",
+            ["Arg_finProject"] = "Проект (FIN)",
             ["Arg_duration"] = "Длительность",
             ["Arg_description"] = "Комментарий",
             ["HoursUnit"] = "ч",
@@ -268,6 +269,196 @@ public static class AgentToolActionPreviewTest
 
         Assert.Contains($"<tr><th align=\"left\">Длительность</th><td>{expected}</td></tr>", rich);
         Assert.Contains($"\n<b>Длительность:</b> {expected}\n", fallback);
+    }
+
+    private const string FinEntryId = "27a82cb6-ee49-45a1-a623-75f9304ed0f1";
+
+    private static AgentEntity? RememberEntryWithFinProject(string projectType, string? finProjectName)
+    {
+        var cache = new AgentEntityCache();
+        var finProject = finProjectName is null ? string.Empty : $""","finProjectId":"7c0e9c0a-6f5b-4f6e-9a57-0d8c2d1b9f11","finProjectName":"{finProjectName}" """;
+
+        cache.Remember(
+            15,
+            $$"""
+            {"timesheets":[{"id":"{{FinEntryId}}","projectId":"839bb7ea-6e1f-4ba0-a5fb-a63769a20e65","projectType":"{{projectType}}",
+              "projectName":"Test","duration":1.5,"description":"Созвон","date":"2026-11-27"{{finProject}}}]}
+            """);
+
+        return cache.Find(15, FinEntryId);
+    }
+
+    [Theory]
+    [InlineData("Lead", "&#127919; Лид")]
+    [InlineData("Opportunity", "&#129309; Сделка")]
+    [InlineData("Incident", "&#128736;\uFE0F Incident")]
+    public static void Build_DeleteTimeEntryOfLeadOpportunityOrIncident_ExpectFinProjectRowRightAfterTheProjectRow(
+        string projectType, string expectedLabel)
+    {
+        var entity = RememberEntryWithFinProject(projectType, "Presales (MS)");
+        var action = CreateAction(
+            "delete-timesheet", new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details });
+
+        var (rich, fallback) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            $"<tr><th align=\"left\">{expectedLabel}</th><td>Test</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td>Presales (MS)</td></tr>" +
+            "<tr><th align=\"left\">Длительность</th>",
+            rich);
+
+        Assert.Contains("\n<b>Проект (FIN):</b> Presales (MS)\n", fallback);
+    }
+
+    [Fact]
+    public static void Build_DeleteTimeEntryOfProject_ExpectNoFinProjectRow()
+    {
+        var entity = RememberEntryWithFinProject("Project", "Test");
+        var action = CreateAction(
+            "delete-timesheet", new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details });
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains("<tr><th align=\"left\">&#128193; Проект</th><td>Test</td></tr><tr><th align=\"left\">Длительность</th>", rich);
+        Assert.DoesNotContain("FIN", rich);
+    }
+
+    [Fact]
+    public static void Build_DeleteTimeEntryWithoutFinProject_ExpectNoFinProjectRow()
+    {
+        var entity = RememberEntryWithFinProject("Lead", null);
+        var action = CreateAction(
+            "delete-timesheet", new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details });
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.DoesNotContain("FIN", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateTimeEntryOfLeadWithoutProjectChange_ExpectFinProjectOfTheEntry()
+    {
+        var entity = RememberEntryWithFinProject("Lead", "Presales (MS)");
+        var action = CreateAction(
+            "update-timesheet",
+            new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details },
+            new AgentActionArgument("id", "839BB7EA-6E1F-4BA0-A5FB-A63769A20E65", "Test"),
+            new AgentActionArgument("type", "Lead"),
+            new AgentActionArgument("duration", "2"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<tr><th align=\"left\">&#127919; Лид</th><td>Test</td></tr><tr><th align=\"left\">Проект (FIN)</th><td>Presales (MS)</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateTimeEntryWithAnotherProject_ExpectFinProjectOfTheOldProjectIsNotShown()
+    {
+        var entity = RememberEntryWithFinProject("Lead", "Presales (MS)");
+        var action = CreateAction(
+            "update-timesheet",
+            new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details },
+            new AgentActionArgument("id", "11111111-6e1f-4ba0-a5fb-a63769a20e65", "Another"),
+            new AgentActionArgument("type", "Lead"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains("<tr><th align=\"left\">&#127919; Лид</th><td><s>Test</s><br>Another</td></tr>", rich);
+        Assert.DoesNotContain("FIN", rich);
+    }
+
+    private const string LeadId = "0c3b8a52-1f0e-4a5b-9d1c-8a7e4f2b6c10";
+
+    // The argument of a project as the bot captures it: the name and the project the time is accounted for
+    // come from the project list or the search result of the service
+    private static AgentActionArgument RememberProjectArgument(string type, string? finProjectName)
+    {
+        var cache = new AgentEntityCache();
+        var finProject = finProjectName is null ? string.Empty : $""","finProjectName":"{finProjectName}" """;
+
+        cache.Remember(15, $$"""{"projects":[{"id":"{{LeadId}}","name":"Some lead","type":"{{type}}"{{finProject}}}]}""");
+
+        var entity = cache.Find(15, LeadId);
+        return new("id", LeadId, entity?.Display) { FinProject = entity?.FinProject };
+    }
+
+    [Theory]
+    [InlineData("Lead", "&#127919; Лид")]
+    [InlineData("Opportunity", "&#129309; Сделка")]
+    public static void Build_CreateTimeEntryOfLeadOrOpportunity_ExpectFinProjectRowRightAfterTheProjectRow(string type, string expectedLabel)
+    {
+        var action = CreateAction(
+            "create-timesheet",
+            new("date", "2026-11-27"),
+            RememberProjectArgument(type, "Presales (MS)"),
+            new("type", type),
+            new("duration", "2"),
+            new("description", "#Test"));
+
+        var (rich, fallback) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<table compact>" +
+            "<tr><th align=\"left\">Дата</th><td>27 ноября 2026, пятница</td></tr>" +
+            $"<tr><th align=\"left\">{expectedLabel}</th><td>Some lead</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td>Presales (MS)</td></tr>" +
+            "<tr><th align=\"left\">Длительность</th><td>2&#160;ч</td></tr>" +
+            "<tr><th align=\"left\">Комментарий</th><td>#Test</td></tr>" +
+            "</table>",
+            rich);
+
+        Assert.Contains("\n<b>Проект (FIN):</b> Presales (MS)\n", fallback);
+    }
+
+    [Theory]
+    [InlineData("Project", "Some lead")]
+    [InlineData("Lead", null)]
+    public static void Build_CreateTimeEntryOfProjectOrWithoutKnownFinProject_ExpectNoFinProjectRow(string type, string? finProjectName)
+    {
+        var action = CreateAction(
+            "create-timesheet", RememberProjectArgument(type, finProjectName), new AgentActionArgument("type", type), new AgentActionArgument("duration", "2"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.DoesNotContain("FIN", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateTimeEntryWithAnotherLead_ExpectOldFinProjectStruckOutAboveTheNewOne()
+    {
+        var entity = RememberEntryWithFinProject("Lead", "Presales (MS)");
+        var action = CreateAction(
+            "update-timesheet",
+            new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details },
+            RememberProjectArgument("Lead", "Presales (Yandex)"),
+            new AgentActionArgument("type", "Lead"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<tr><th align=\"left\">&#127919; Лид</th><td><s>Test</s><br>Some lead</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td><s>Presales (MS)</s><br>Presales (Yandex)</td></tr>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateTimeEntryOfProjectWithLead_ExpectFinProjectRowRightAfterTheProjectRow()
+    {
+        var entity = RememberEntryWithFinProject("Project", "Test");
+        var action = CreateAction(
+            "update-timesheet",
+            new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details },
+            RememberProjectArgument("Lead", "Presales (Yandex)"),
+            new AgentActionArgument("type", "Lead"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<tr><th align=\"left\"><s>&#128193; Проект</s><br>&#127919; Лид</th><td><s>Test</s><br>Some lead</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td>Presales (Yandex)</td></tr>" +
+            "<tr><th align=\"left\">Длительность</th>",
+            rich);
     }
 
     [Fact]

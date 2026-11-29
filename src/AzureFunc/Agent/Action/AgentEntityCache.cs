@@ -11,7 +11,11 @@ namespace GarageGroup.Internal.Timesheet;
 // Remembers objects returned by the tools (projects, time entries) so that identifiers in a prepared action
 // can be shown to the user as names. The names come from the API, not from the model, so the preview can be trusted
 // An object returned by a tool: its one-line description and, for objects without a name, its fields
-internal sealed record class AgentEntity(string Display, AgentActionArgument[]? Details = null);
+internal sealed record class AgentEntity(string Display, AgentActionArgument[]? Details = null)
+{
+    // The project the time logged for this lead, opportunity or incident is accounted for; null for a project
+    public string? FinProject { get; init; }
+}
 
 internal sealed partial class AgentEntityCache
 {
@@ -83,7 +87,7 @@ internal sealed partial class AgentEntityCache
         if (element.TryGetProperty("id", out var idElement) && idElement.ValueKind is JsonValueKind.String &&
             Guid.TryParse(idElement.GetString(), out var id) && BuildDisplay(element) is string display)
         {
-            entities.Set(id.ToString("D"), new(display, BuildDetails(element)));
+            entities.Set(id.ToString("D"), new(display, BuildDetails(element)) { FinProject = FindFinProject(element) });
         }
 
         foreach (var property in element.EnumerateObject())
@@ -104,6 +108,23 @@ internal sealed partial class AgentEntityCache
         return parts.Length > 0 ? string.Join(" · ", parts) : null;
     }
 
+    internal const string FinProjectDetailName = "finProject";
+
+    // An item of a project list has a name, a type and, unless it is a project, the project it is accounted for
+    private static string? FindFinProject(JsonElement element)
+    {
+        if (element.TryGetProperty("name", out _) is false ||
+            string.Equals(GetText(element, "type"), ProjectTypeName, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var finProject = GetText(element, "finProjectName");
+        return string.IsNullOrWhiteSpace(finProject) ? null : finProject;
+    }
+
+    private const string ProjectTypeName = "Project";
+
     // A time entry is described with the same fields as the arguments that create it: date, project, duration, description
     private static AgentActionArgument[]? BuildDetails(JsonElement element)
     {
@@ -118,8 +139,17 @@ internal sealed partial class AgentEntityCache
         var projectName = GetText(element, "projectName");
         if (string.IsNullOrWhiteSpace(projectName) is false)
         {
+            var projectType = GetText(element, "projectType");
+
             details.Add(new("id", GetText(element, "projectId") ?? projectName, projectName));
-            AddDetail(details, "type", GetText(element, "projectType"));
+            AddDetail(details, "type", projectType);
+
+            // A lead, an opportunity and an incident are related to a project the time is accounted for.
+            // For a time entry of a project it is the project itself, so it is not repeated
+            if (string.Equals(projectType, ProjectTypeName, StringComparison.OrdinalIgnoreCase) is false)
+            {
+                AddDetail(details, FinProjectDetailName, GetText(element, "finProjectName"));
+            }
         }
 
         AddDetail(details, "duration", GetText(element, "duration"));
