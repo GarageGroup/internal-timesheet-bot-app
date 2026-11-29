@@ -58,6 +58,16 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
             var locale = context.GetAgentLocale(input.Locale);
             var user = new AgentUserContext(input.TelegramUserId, input.TelegramChatId);
 
+            // The buttons of a confirmation card send their text as a message. Such a text, typed by hand too,
+            // is a decision about the prepared action; without such an action it is a regular message for the agent
+            if (string.IsNullOrWhiteSpace(input.VoiceFileId) && AgentActionDecisionText.TryParse(input.Text, out var isConfirmed) &&
+                await chatFeature.Service.FindPendingActionIdAsync(user, cancellationToken).ConfigureAwait(false) is string actionId)
+            {
+                return await AgentActionDecisionHandler.HandleAsync(
+                    context, chatFeature, user, actionId, isConfirmed, input.Locale, inlineKeyboardMessageId: null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             var reply = await context.WithTypingAsync(
                 async token =>
                 {

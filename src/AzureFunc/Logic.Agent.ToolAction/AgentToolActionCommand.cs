@@ -39,75 +39,16 @@ internal sealed class AgentToolActionCommand(AgentChatFeature chatFeature)
             Locale: callback.From.LanguageCode.OrEmpty());
     }
 
-    public async ValueTask<ChatCommandResult<Unit>> SendAsync(
+    public ValueTask<ChatCommandResult<Unit>> SendAsync(
         ChatCommandRequest<AgentToolActionCommandIn, Unit> request, CancellationToken cancellationToken)
-    {
-        var context = request.Context;
-        var input = request.Value;
-        var localizer = context.GetLocalizer(BaseName);
-        var user = new AgentUserContext(input.TelegramUserId, input.TelegramChatId);
-        var locale = context.GetAgentLocale(input.Locale);
-
-        AgentActionOutcome outcome;
-        try
-        {
-            outcome = input.IsConfirmed
-                ? await context.WithTypingAsync(
-                    token => chatFeature.Service.ConfirmActionAsync(user, input.ActionId, locale, token).AsTask(),
-                    cancellationToken).ConfigureAwait(false)
-                : await chatFeature.Service.CancelActionAsync(user, input.ActionId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (AgentUserNotSignedInException)
-        {
-            // The action is kept, so the buttons stay: the user can confirm it after signing in again
-            _ = await context.Api.SendHtmlModeTextAsync(localizer[SignInRequired], cancellationToken).ConfigureAwait(false);
-            return context.CreateCompleteResult<Unit>(default);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            context.GetLogger<AgentToolActionCommand>().LogError(exception, "Failed to process the agent action decision");
-            _ = await context.Api.SendHtmlModeTextAsync(localizer[UnexpectedError], cancellationToken).ConfigureAwait(false);
-
-            return context.CreateCancelledResult<Unit>();
-        }
-
-        await TryRemoveKeyboardAsync(context, input.TelegramMessageId, cancellationToken).ConfigureAwait(false);
-
-        if (outcome.UserSettingsChanged)
-        {
-            CultureMiddleware.Invalidate(input.TelegramChatId);
-        }
-
-        if (outcome.Reply is not null)
-        {
-            await AgentChatReplySender.SendAsync(context, outcome.Reply, locale, cancellationToken).ConfigureAwait(false);
-            return context.CreateCompleteResult<Unit>(default);
-        }
-
-        var text = outcome.Status switch
-        {
-            AgentActionStatus.Cancelled => localizer[Cancelled],
-            AgentActionStatus.Succeeded => localizer[Succeeded],
-            AgentActionStatus.PartiallySucceeded => localizer[PartiallySucceeded],
-            AgentActionStatus.Failed => localizer[Failed],
-            _ => localizer[NotFound]
-        };
-
-        _ = await context.Api.SendHtmlModeTextAsync(text, cancellationToken).ConfigureAwait(false);
-        return context.CreateCompleteResult<Unit>(default);
-    }
-
-    private static async ValueTask TryRemoveKeyboardAsync(IChatContext context, int messageId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            _ = await context.Api.EditMessageReplyMarkupAsync(
-                new(messageId) { ReplyMarkup = new() { InlineKeyboard = [] } },
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            context.GetLogger<AgentToolActionCommand>().LogWarning(exception, "Failed to remove the agent action keyboard");
-        }
-    }
+        =>
+        AgentActionDecisionHandler.HandleAsync(
+            context: request.Context,
+            chatFeature: chatFeature,
+            user: new(request.Value.TelegramUserId, request.Value.TelegramChatId),
+            actionId: request.Value.ActionId,
+            isConfirmed: request.Value.IsConfirmed,
+            telegramLanguageCode: request.Value.Locale,
+            inlineKeyboardMessageId: request.Value.TelegramMessageId,
+            cancellationToken: cancellationToken);
 }

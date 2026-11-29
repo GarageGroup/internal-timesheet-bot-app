@@ -58,4 +58,8 @@ internal interface IAgentChatService
     ValueTask<AgentActionOutcome> ConfirmActionAsync(AgentUserContext user, string actionId, string locale, CancellationToken cancellationToken);
 
     ValueTask<AgentActionOutcome> CancelActionAsync(AgentUserContext user, string actionId, CancellationToken cancellationToken);
+
+    // Returns the identifier of the latest action of the user that waits for the confirmation, or null if there is none.
+    // The user answers the confirmation card with a text, so the answer refers to this action
+    ValueTask<string?> FindPendingActionIdAsync(AgentUserContext user, CancellationToken cancellationToken);
 }

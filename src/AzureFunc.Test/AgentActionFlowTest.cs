@@ -168,6 +168,52 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
+    public static async Task FindPendingActionIdAsync_PreparedAction_ExpectItsIdentifierUntilItIsProcessed()
+    {
+        var context = new FlowContext(
+            ToolCall("Timesheet-create-timesheet", CreateArguments),
+            Text("<b>Списание создано</b>"));
+
+        Assert.Null(await context.Service.FindPendingActionIdAsync(User, TestContext.Current.CancellationToken));
+
+        var prepared = await context.Service.SendAsync(new(User, "спиши 2 часа", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(prepared.Action!.Id, await context.Service.FindPendingActionIdAsync(User, TestContext.Current.CancellationToken));
+
+        // The action of another user is not visible
+        Assert.Null(await context.Service.FindPendingActionIdAsync(new(User.TelegramUserId + 1, 27), TestContext.Current.CancellationToken));
+
+        _ = await context.Service.ConfirmActionAsync(User, prepared.Action.Id, "ru", TestContext.Current.CancellationToken);
+
+        Assert.Null(await context.Service.FindPendingActionIdAsync(User, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public static async Task SendAsync_UserSendsAnotherMessageInsteadOfConfirming_ExpectPreparedActionIsCancelledAndModelIsToldSo()
+    {
+        var context = new FlowContext(
+            ToolCall("Timesheet-create-timesheet", CreateArguments),
+            Text("Сегодня суббота."));
+
+        var prepared = await context.Service.SendAsync(new(User, "спиши 2 часа", "ru"), TestContext.Current.CancellationToken);
+        var reply = await context.Service.SendAsync(new(User, "какой сегодня день?", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Сегодня суббота.", reply.Text);
+        Assert.Null(reply.Action);
+
+        // The action cannot be confirmed later: its buttons are removed by the answer
+        Assert.Empty(context.Actions.Actions);
+        Assert.Null(await context.Service.FindPendingActionIdAsync(User, TestContext.Current.CancellationToken));
+
+        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action!.Id, "ru", TestContext.Current.CancellationToken);
+        Assert.Equal(AgentActionStatus.NotFound, outcome.Status);
+
+        // Nothing has been created, and the model knows that the action was cancelled
+        Assert.DoesNotContain("/timesheet/createTimesheet", context.ApiPaths);
+        Assert.Contains("has sent another message instead of confirming", context.Model.Requests[^1].Body);
+    }
+
+    [Fact]
     public static async Task ConfirmActionAsync_ApiFails_ExpectFailedStatusAndModelIsToldAboutTheError()
     {
         var context = new FlowContext(

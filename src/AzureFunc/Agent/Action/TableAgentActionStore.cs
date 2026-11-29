@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
 using System.Threading;
@@ -61,6 +63,24 @@ internal sealed class TableAgentActionStore(TableClient tableClient) : IAgentAct
             User: new(telegramUserId, entity.GetInt64("TelegramChatId") ?? default),
             Calls: ReadCalls(entity),
             ExpiresAt: entity.GetDateTimeOffset("ExpiresAt") ?? default);
+    }
+
+    public async ValueTask<IReadOnlyList<string>> FindIdsAsync(long telegramUserId, CancellationToken cancellationToken)
+    {
+        await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
+
+        var actions = new List<(string Id, DateTimeOffset SavedAt)>();
+        var query = tableClient.QueryAsync<TableEntity>(
+            filter: TableClient.CreateQueryFilter($"PartitionKey eq {GetPartitionKey(telegramUserId)}"),
+            select: ["RowKey"],
+            cancellationToken: cancellationToken);
+
+        await foreach (var entity in query.ConfigureAwait(false))
+        {
+            actions.Add((entity.RowKey, entity.Timestamp ?? default));
+        }
+
+        return [.. actions.OrderByDescending(static action => action.SavedAt).Select(static action => action.Id)];
     }
 
     private static AgentActionCall[] ReadCalls(TableEntity entity)

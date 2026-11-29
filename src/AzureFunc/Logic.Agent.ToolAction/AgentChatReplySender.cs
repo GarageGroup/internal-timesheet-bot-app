@@ -31,7 +31,7 @@ internal static class AgentChatReplySender
             };
 
             // A long report of time entries comes as several messages
-            foreach (var message in AgentTimesheetHtml.Expand(reply.Text, labels, locale))
+            foreach (var message in AgentTimesheetHtml.Expand(AgentChoiceHtml.Expand(reply.Text), labels, locale))
             {
                 await SendTextAsync(context, message, cancellationToken).ConfigureAwait(false);
             }
@@ -44,21 +44,13 @@ internal static class AgentChatReplySender
         await context.Api.SendRichHtmlOrFallbackAsync(
             richHtml,
             fallbackHtml,
-            new BotInlineKeyboardMarkup
+            // The buttons send their text as a regular message, so the decision stays in the chat.
+            // The answer to this message removes the keyboard
+            new BotReplyKeyboardMarkup
             {
-                InlineKeyboard =
-                [
-                    [
-                        new(localizer[ConfirmButton])
-                        {
-                            CallbackData = BuildCallbackData(reply.Action.Id, isConfirmed: true)
-                        },
-                        new(localizer[CancelButton])
-                        {
-                            CallbackData = BuildCallbackData(reply.Action.Id, isConfirmed: false)
-                        }
-                    ]
-                ]
+                Keyboard = [[new(localizer[ConfirmButton]), new(localizer[CancelButton])]],
+                ResizeKeyboard = true,
+                OneTimeKeyboard = true
             },
             context.GetLogger<AgentChatReply>(),
             cancellationToken).ConfigureAwait(false);
