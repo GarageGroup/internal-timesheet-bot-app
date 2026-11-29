@@ -8,6 +8,9 @@ internal sealed record class AgentActionArgument(string Name, string Value, stri
     // Fields of the object the value refers to, for example the date, project and duration of a time entry.
     // They are named like the arguments of the operation that creates such an object, so both are shown the same way
     public AgentActionArgument[]? Details { get; init; }
+
+    // The project the time logged for the lead, opportunity or incident of this argument is accounted for
+    public string? FinProject { get; init; }
 }
 
 // A tool call that the model has requested: the function, its arguments as JSON and the same arguments for the preview

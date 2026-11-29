@@ -106,8 +106,8 @@ internal static partial class AgentToolActionPreview
 
         var oldRows = BuildRows(action, reference.Details!, localizer, locale);
 
-        // The project the time is accounted for is known only for the current project of the entry:
-        // when the update chooses another project, it is not shown, as the service chooses it again
+        // When the update chooses another project, the project the time is accounted for is the one of the new project.
+        // If it is not known, the row is not shown: the project of the old one would mislead
         var isProjectChanged = oldRows.Exists(
             oldRow => oldRow.Name is ProjectArgumentName && newRows.Exists(
                 newRow => newRow.Name is ProjectArgumentName &&
@@ -115,7 +115,8 @@ internal static partial class AgentToolActionPreview
 
         foreach (var oldRow in oldRows)
         {
-            if (isProjectChanged && oldRow.Name is AgentEntityCache.FinProjectDetailName)
+            if (isProjectChanged && oldRow.Name is AgentEntityCache.FinProjectDetailName &&
+                newRows.Exists(static row => row.Name is AgentEntityCache.FinProjectDetailName) is false)
             {
                 continue;
             }
@@ -140,7 +141,23 @@ internal static partial class AgentToolActionPreview
                 });
         }
 
-        rows.AddRange(newRows.Where(newRow => rows.TrueForAll(row => string.Equals(row.Name, newRow.Name, StringComparison.Ordinal) is false)));
+        foreach (var newRow in newRows.Where(newRow => rows.TrueForAll(row => string.Equals(row.Name, newRow.Name, StringComparison.Ordinal) is false)))
+        {
+            // The project the time is accounted for keeps its place right after the project row
+            var projectIndex = newRow.Name is AgentEntityCache.FinProjectDetailName
+                ? rows.FindIndex(static row => row.Name is ProjectArgumentName)
+                : -1;
+
+            if (projectIndex >= 0)
+            {
+                rows.Insert(projectIndex + 1, newRow);
+            }
+            else
+            {
+                rows.Add(newRow);
+            }
+        }
+
         return rows;
     }
 
@@ -175,6 +192,17 @@ internal static partial class AgentToolActionPreview
                 : GetLabel(action, argument, localizer);
 
             rows.Add(new(argument.Name, label, GetValue(argument, localizer, locale), argument.Value));
+
+            // The project the time is accounted for goes right after the lead, the opportunity or the incident
+            if (string.IsNullOrWhiteSpace(argument.FinProject) is false)
+            {
+                rows.Add(
+                    new(
+                        Name: AgentEntityCache.FinProjectDetailName,
+                        Label: Find(localizer, ArgumentPrefix + AgentEntityCache.FinProjectDetailName) ?? AgentEntityCache.FinProjectDetailName,
+                        Value: argument.FinProject,
+                        RawValue: argument.FinProject));
+            }
         }
 
         return rows;

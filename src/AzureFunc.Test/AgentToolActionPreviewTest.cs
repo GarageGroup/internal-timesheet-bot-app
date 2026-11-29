@@ -368,6 +368,99 @@ public static class AgentToolActionPreviewTest
         Assert.DoesNotContain("FIN", rich);
     }
 
+    private const string LeadId = "0c3b8a52-1f0e-4a5b-9d1c-8a7e4f2b6c10";
+
+    // The argument of a project as the bot captures it: the name and the project the time is accounted for
+    // come from the project list or the search result of the service
+    private static AgentActionArgument RememberProjectArgument(string type, string? finProjectName)
+    {
+        var cache = new AgentEntityCache();
+        var finProject = finProjectName is null ? string.Empty : $""","finProjectName":"{finProjectName}" """;
+
+        cache.Remember(15, $$"""{"projects":[{"id":"{{LeadId}}","name":"Some lead","type":"{{type}}"{{finProject}}}]}""");
+
+        var entity = cache.Find(15, LeadId);
+        return new("id", LeadId, entity?.Display) { FinProject = entity?.FinProject };
+    }
+
+    [Theory]
+    [InlineData("Lead", "&#127919; Лид")]
+    [InlineData("Opportunity", "&#129309; Сделка")]
+    public static void Build_CreateTimeEntryOfLeadOrOpportunity_ExpectFinProjectRowRightAfterTheProjectRow(string type, string expectedLabel)
+    {
+        var action = CreateAction(
+            "create-timesheet",
+            new("date", "2026-11-27"),
+            RememberProjectArgument(type, "Presales (MS)"),
+            new("type", type),
+            new("duration", "2"),
+            new("description", "#Test"));
+
+        var (rich, fallback) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<table compact>" +
+            "<tr><th align=\"left\">Дата</th><td>27 ноября 2026, пятница</td></tr>" +
+            $"<tr><th align=\"left\">{expectedLabel}</th><td>Some lead</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td>Presales (MS)</td></tr>" +
+            "<tr><th align=\"left\">Длительность</th><td>2&#160;ч</td></tr>" +
+            "<tr><th align=\"left\">Комментарий</th><td>#Test</td></tr>" +
+            "</table>",
+            rich);
+
+        Assert.Contains("\n<b>Проект (FIN):</b> Presales (MS)\n", fallback);
+    }
+
+    [Theory]
+    [InlineData("Project", "Some lead")]
+    [InlineData("Lead", null)]
+    public static void Build_CreateTimeEntryOfProjectOrWithoutKnownFinProject_ExpectNoFinProjectRow(string type, string? finProjectName)
+    {
+        var action = CreateAction(
+            "create-timesheet", RememberProjectArgument(type, finProjectName), new AgentActionArgument("type", type), new AgentActionArgument("duration", "2"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.DoesNotContain("FIN", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateTimeEntryWithAnotherLead_ExpectOldFinProjectStruckOutAboveTheNewOne()
+    {
+        var entity = RememberEntryWithFinProject("Lead", "Presales (MS)");
+        var action = CreateAction(
+            "update-timesheet",
+            new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details },
+            RememberProjectArgument("Lead", "Presales (Yandex)"),
+            new AgentActionArgument("type", "Lead"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<tr><th align=\"left\">&#127919; Лид</th><td><s>Test</s><br>Some lead</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td><s>Presales (MS)</s><br>Presales (Yandex)</td></tr>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateTimeEntryOfProjectWithLead_ExpectFinProjectRowRightAfterTheProjectRow()
+    {
+        var entity = RememberEntryWithFinProject("Project", "Test");
+        var action = CreateAction(
+            "update-timesheet",
+            new AgentActionArgument("timesheetId", FinEntryId, entity?.Display) { Details = entity?.Details },
+            RememberProjectArgument("Lead", "Presales (Yandex)"),
+            new AgentActionArgument("type", "Lead"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, Localizer, "ru");
+
+        Assert.Contains(
+            "<tr><th align=\"left\"><s>&#128193; Проект</s><br>&#127919; Лид</th><td><s>Test</s><br>Some lead</td></tr>" +
+            "<tr><th align=\"left\">Проект (FIN)</th><td>Presales (Yandex)</td></tr>" +
+            "<tr><th align=\"left\">Длительность</th>",
+            rich);
+    }
+
     [Fact]
     public static void Build_DeleteWithUnknownEntry_ExpectIdentifierRow()
     {
