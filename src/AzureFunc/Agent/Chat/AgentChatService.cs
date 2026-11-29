@@ -44,7 +44,23 @@ internal sealed class AgentChatService(
         }
 
         await using var toolSet = await toolLoader.LoadAsync(request.User, cancellationToken).ConfigureAwait(false);
+
+        // The buttons of a confirmation card are removed by the answer to any message. So an action that the user
+        // has not confirmed before sending another message is cancelled: it must not be executed later out of sight
+        foreach (var actionId in await actionStore.FindIdsAsync(request.User.TelegramUserId, cancellationToken).ConfigureAwait(false))
+        {
+            _ = await CancelActionAsync(
+                request.User, actionId, "The user has sent another message instead of confirming the prepared actions", cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return await RunTurnAsync(request.User, toolSet, text, request.Locale, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<string?> FindPendingActionIdAsync(AgentUserContext user, CancellationToken cancellationToken)
+    {
+        var actionIds = await actionStore.FindIdsAsync(user.TelegramUserId, cancellationToken).ConfigureAwait(false);
+        return actionIds.Count > 0 ? actionIds[0] : null;
     }
 
     public async ValueTask<AgentActionOutcome> ConfirmActionAsync(
@@ -96,7 +112,12 @@ internal sealed class AgentChatService(
         }
     }
 
-    public async ValueTask<AgentActionOutcome> CancelActionAsync(AgentUserContext user, string actionId, CancellationToken cancellationToken)
+    public ValueTask<AgentActionOutcome> CancelActionAsync(AgentUserContext user, string actionId, CancellationToken cancellationToken)
+        =>
+        CancelActionAsync(user, actionId, "The user has cancelled the prepared actions", cancellationToken);
+
+    private async ValueTask<AgentActionOutcome> CancelActionAsync(
+        AgentUserContext user, string actionId, string reason, CancellationToken cancellationToken)
     {
         var action = await actionStore.TakeAsync(user.TelegramUserId, actionId, cancellationToken).ConfigureAwait(false);
         if (action is null)
@@ -106,7 +127,7 @@ internal sealed class AgentChatService(
 
         await historyStore.AppendAsync(
             user,
-            "[System event, not a user message] The user has cancelled the prepared actions: " + DescribeCalls(action.Calls),
+            $"[System event, not a user message] {reason}: " + DescribeCalls(action.Calls),
             "The actions have been cancelled and have not been executed.",
             option.Message.MaxHistoryMessageCount,
             cancellationToken).ConfigureAwait(false);
