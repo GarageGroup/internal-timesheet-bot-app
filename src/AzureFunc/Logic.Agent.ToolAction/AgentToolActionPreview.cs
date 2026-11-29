@@ -16,6 +16,8 @@ internal static partial class AgentToolActionPreview
 {
     private const string DurationArgumentName = "duration";
 
+    private const string ProjectArgumentName = "id";
+
     internal static (string RichHtml, string FallbackHtml) Build(AgentPendingAction action, IStringLocalizer localizer, string locale)
     {
         var hint = WebUtility.HtmlEncode(localizer[action.Calls.Length > 1 ? PreviewHintMany : PreviewHint]);
@@ -102,8 +104,22 @@ internal static partial class AgentToolActionPreview
         var newRows = BuildRows(action, [.. action.Arguments.Where(argument => argument != reference)], localizer, locale);
         var rows = new List<PreviewRow>();
 
-        foreach (var oldRow in BuildRows(action, reference.Details!, localizer, locale))
+        var oldRows = BuildRows(action, reference.Details!, localizer, locale);
+
+        // The project the time is accounted for is known only for the current project of the entry:
+        // when the update chooses another project, it is not shown, as the service chooses it again
+        var isProjectChanged = oldRows.Exists(
+            oldRow => oldRow.Name is ProjectArgumentName && newRows.Exists(
+                newRow => newRow.Name is ProjectArgumentName &&
+                string.Equals(newRow.RawValue, oldRow.RawValue, StringComparison.OrdinalIgnoreCase) is false));
+
+        foreach (var oldRow in oldRows)
         {
+            if (isProjectChanged && oldRow.Name is AgentEntityCache.FinProjectDetailName)
+            {
+                continue;
+            }
+
             var newRow = newRows.FirstOrDefault(row => string.Equals(row.Name, oldRow.Name, StringComparison.Ordinal));
             if (newRow is null)
             {

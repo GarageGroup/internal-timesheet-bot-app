@@ -104,6 +104,10 @@ internal sealed partial class AgentEntityCache
         return parts.Length > 0 ? string.Join(" · ", parts) : null;
     }
 
+    internal const string FinProjectDetailName = "finProject";
+
+    private const string ProjectTypeName = "Project";
+
     // A time entry is described with the same fields as the arguments that create it: date, project, duration, description
     private static AgentActionArgument[]? BuildDetails(JsonElement element)
     {
@@ -118,8 +122,17 @@ internal sealed partial class AgentEntityCache
         var projectName = GetText(element, "projectName");
         if (string.IsNullOrWhiteSpace(projectName) is false)
         {
+            var projectType = GetText(element, "projectType");
+
             details.Add(new("id", GetText(element, "projectId") ?? projectName, projectName));
-            AddDetail(details, "type", GetText(element, "projectType"));
+            AddDetail(details, "type", projectType);
+
+            // A lead, an opportunity and an incident are related to a project the time is accounted for.
+            // For a time entry of a project it is the project itself, so it is not repeated
+            if (string.Equals(projectType, ProjectTypeName, StringComparison.OrdinalIgnoreCase) is false)
+            {
+                AddDetail(details, FinProjectDetailName, GetText(element, "finProjectName"));
+            }
         }
 
         AddDetail(details, "duration", GetText(element, "duration"));
