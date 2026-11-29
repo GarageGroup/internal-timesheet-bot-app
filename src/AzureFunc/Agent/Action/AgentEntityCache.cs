@@ -15,9 +15,6 @@ internal sealed record class AgentEntity(string Display, AgentActionArgument[]? 
 {
     // The project the time logged for this lead, opportunity or incident is accounted for; null for a project
     public string? FinProject { get; init; }
-
-    // The number that tells apart the items of the same name, for example the number of an incident
-    public string? Number { get; init; }
 }
 
 internal sealed partial class AgentEntityCache
@@ -90,7 +87,7 @@ internal sealed partial class AgentEntityCache
         if (element.TryGetProperty("id", out var idElement) && idElement.ValueKind is JsonValueKind.String &&
             Guid.TryParse(idElement.GetString(), out var id) && BuildDisplay(element) is string display)
         {
-            entities.Set(id.ToString("D"), new(display, BuildDetails(element)) { FinProject = FindFinProject(element), Number = FindNumber(element) });
+            entities.Set(id.ToString("D"), new(display, BuildDetails(element)) { FinProject = FindFinProject(element) });
         }
 
         foreach (var property in element.EnumerateObject())
@@ -112,12 +109,6 @@ internal sealed partial class AgentEntityCache
     }
 
     internal const string FinProjectDetailName = "finProject";
-
-    private static string? FindNumber(JsonElement element)
-    {
-        var number = element.TryGetProperty("name", out _) ? GetText(element, "number") : null;
-        return string.IsNullOrWhiteSpace(number) ? null : number;
-    }
 
     // An item of a project list has a name, a type and, unless it is a project, the project it is accounted for
     private static string? FindFinProject(JsonElement element)

@@ -215,9 +215,6 @@ internal sealed class AgentChatService(
         // The history keeps the restored answer too, so the next turns do not rely on a lossy copy
         reply = AgentTimesheetHtml.Restore(reply, filter.Timesheets);
 
-        // The items of a choice list get the details that tell apart the items of the same name
-        reply = AgentChoiceHtml.Enrich(reply, id => entityCache.Find(user.TelegramUserId, id));
-
         await historyStore.AppendAsync(
             user, text, reply, option.Message.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
 
