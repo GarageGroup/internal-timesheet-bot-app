@@ -31,7 +31,7 @@ internal static class AgentChatReplySender
             };
 
             // A long report of time entries comes as several messages
-            foreach (var message in AgentTimesheetHtml.Expand(reply.Text, labels, locale))
+            foreach (var message in AgentTimesheetHtml.Expand(AgentChoiceHtml.Expand(reply.Text), labels, locale))
             {
                 await SendTextAsync(context, message, cancellationToken).ConfigureAwait(false);
             }
