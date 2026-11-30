@@ -11,7 +11,7 @@ namespace GarageGroup.Internal.Timesheet;
 
 using static AgentMessageResource;
 
-// Passes a text or voice message of the user to the agent and sends the answer
+// Passes a text message, a voice message or an image with its caption to the agent and sends the answer
 internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, AgentVoiceOption voiceOption, AgentChatFeature chatFeature)
     : IChatCommand<AgentMessageCommandIn, Unit>, IChatCommandParser<AgentMessageCommandIn>
 {
@@ -23,11 +23,17 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
             return default;
         }
 
-        var hasText = string.IsNullOrWhiteSpace(message.Text) is false &&
-            message.Entities.AsEnumerable().Any(static entity => entity.Type is BotMessageEntityType.BotCommand) is false;
+        var image = GetImage(message);
+
+        // The caption of an image is its comment
+        var text = image is null ? message.Text : message.Caption;
+        var entities = image is null ? message.Entities : message.CaptionEntities;
+
+        var hasText = string.IsNullOrWhiteSpace(text) is false &&
+            entities.AsEnumerable().Any(static entity => entity.Type is BotMessageEntityType.BotCommand) is false;
         var voice = message.Voice;
 
-        if (hasText is false && voice is null)
+        if (hasText is false && voice is null && image is null)
         {
             return default;
         }
@@ -38,11 +44,37 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
             update.UpdateId,
             userId,
             update.Chat.Id,
-            hasText ? message.Text.OrEmpty() : string.Empty,
+            hasText ? text.OrEmpty() : string.Empty,
             voice?.FileId.OrEmpty() ?? string.Empty,
             voice?.MimeType.OrEmpty() ?? string.Empty,
             voice?.FileSize ?? 0,
-            update.User.LanguageCode.OrEmpty());
+            update.User.LanguageCode.OrEmpty())
+        {
+            ImageFileId = image?.FileId ?? string.Empty,
+            ImageMimeType = image?.MimeType ?? string.Empty,
+            ImageFileSize = image?.FileSize ?? 0
+        };
+    }
+
+    // Image formats the chat model reads
+    private static readonly string[] SupportedImageMimeTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+    // A photo comes in several sizes, the largest is the last one. An image sent as a file is a document
+    private static (string FileId, string MimeType, long FileSize)? GetImage(BotMessage message)
+    {
+        if (message.Photo.IsEmpty is false)
+        {
+            var photo = message.Photo[message.Photo.Length - 1];
+            return (photo.FileId.OrEmpty(), "image/jpeg", photo.FileSize ?? 0);
+        }
+
+        if (message.Document is { } document &&
+            SupportedImageMimeTypes.Contains(document.MimeType.OrEmpty(), StringComparer.OrdinalIgnoreCase))
+        {
+            return (document.FileId.OrEmpty(), document.MimeType.OrEmpty().ToLowerInvariant(), document.FileSize ?? 0);
+        }
+
+        return null;
     }
 
     public async ValueTask<ChatCommandResult<Unit>> SendAsync(
@@ -60,7 +92,8 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
 
             // The buttons of a confirmation card send their text as a message. Such a text, typed by hand too,
             // is a decision about the prepared action; without such an action it is a regular message for the agent
-            if (string.IsNullOrWhiteSpace(input.VoiceFileId) && AgentActionDecisionText.TryParse(input.Text, out var isConfirmed) &&
+            if (string.IsNullOrWhiteSpace(input.VoiceFileId) && string.IsNullOrWhiteSpace(input.ImageFileId) &&
+                AgentActionDecisionText.TryParse(input.Text, out var isConfirmed) &&
                 await chatFeature.Service.FindPendingActionIdAsync(user, cancellationToken).ConfigureAwait(false) is string actionId)
             {
                 return await AgentActionDecisionHandler.HandleAsync(
@@ -75,7 +108,11 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
                         ? input.Text
                         : await TranscribeVoiceAsync(context, input, locale, token).ConfigureAwait(false);
 
-                    return await chatFeature.Service.SendAsync(new(user, text, locale), token).ConfigureAwait(false);
+                    var image = string.IsNullOrWhiteSpace(input.ImageFileId)
+                        ? null
+                        : await DownloadImageAsync(context, input, token).ConfigureAwait(false);
+
+                    return await chatFeature.Service.SendAsync(new(user, text, locale) { Image = image }, token).ConfigureAwait(false);
                 },
                 cancellationToken).ConfigureAwait(false);
 
@@ -98,11 +135,13 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
         }
         catch (AgentVoiceFileTooLargeException)
         {
-            return await SendFailureAsync(context, localizer[VoiceTooLarge], cancellationToken).ConfigureAwait(false);
+            var failure = string.IsNullOrWhiteSpace(input.ImageFileId) ? VoiceTooLarge : ImageTooLarge;
+            return await SendFailureAsync(context, localizer[failure], cancellationToken).ConfigureAwait(false);
         }
         catch (AgentVoiceFileException)
         {
-            return await SendFailureAsync(context, localizer[VoiceDownloadError], cancellationToken).ConfigureAwait(false);
+            var failure = string.IsNullOrWhiteSpace(input.ImageFileId) ? VoiceDownloadError : ImageDownloadError;
+            return await SendFailureAsync(context, localizer[failure], cancellationToken).ConfigureAwait(false);
         }
         catch (AgentVoiceRecognitionException exception)
         {
@@ -202,6 +241,28 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
         var fileName = separatorIndex < 0 ? fileLink.FilePath : fileLink.FilePath[(separatorIndex + 1)..];
 
         return await chatFeature.Voice.TranscribeAsync(new(audio, mimeType, fileName, locale), cancellationToken).ConfigureAwait(false);
+    }
+
+    // A photo of Telegram is much smaller; the limit is for an image sent as a file
+    internal const int MaxImageSizeBytes = 10 * 1024 * 1024;
+
+    private async Task<AgentChatImage> DownloadImageAsync(
+        IChatContext context, AgentMessageCommandIn input, CancellationToken cancellationToken)
+    {
+        if (input.ImageFileSize > MaxImageSizeBytes)
+        {
+            throw new AgentVoiceFileTooLargeException();
+        }
+
+        var fileLink = await context.Api.GetFileLinkAsync(input.ImageFileId, cancellationToken).ConfigureAwait(false);
+        if (fileLink.FileSize > MaxImageSizeBytes)
+        {
+            throw new AgentVoiceFileTooLargeException();
+        }
+
+        // The download of a voice message works for any file of the chat
+        var data = await voiceFileApi.DownloadAsync(fileLink.FileUrl, MaxImageSizeBytes, cancellationToken).ConfigureAwait(false);
+        return new(data, input.ImageMimeType);
     }
 
     private void ValidateVoiceSize(long fileSize)

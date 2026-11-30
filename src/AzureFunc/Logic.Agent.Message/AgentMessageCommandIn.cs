@@ -14,4 +14,11 @@ internal sealed record class AgentMessageCommandIn(
     string Locale) : IChatCommandIn<Unit>
 {
     public static string Type { get; } = "AgentMessage";
+
+    // A photo or an image file; Text is its caption then
+    public string ImageFileId { get; init; } = string.Empty;
+
+    public string ImageMimeType { get; init; } = string.Empty;
+
+    public long ImageFileSize { get; init; }
 }

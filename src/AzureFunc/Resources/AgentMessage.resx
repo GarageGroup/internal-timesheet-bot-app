@@ -13,4 +13,8 @@
   <data name="VoiceDownloadError" xml:space="preserve"><value>Unable to download the voice message. Please try again.</value></data>
   <data name="VoiceRecognitionError" xml:space="preserve"><value>Unable to recognize the voice message. Please try again or send the request as text.</value></data>
   <data name="SignInUnavailable" xml:space="preserve"><value>Sign-in is not configured. Contact the administrator.</value></data>
+  <data name="ImageTooLarge" xml:space="preserve"><value>The image is too large. Send it as a photo or reduce the file.</value></data>
+  <data name="ImageDownloadError" xml:space="preserve"><value>Unable to download the image. Please try again.</value></data>
+  <data name="EditedMessageHint" xml:space="preserve"><value>I do not see edited messages. Please send the corrected text as a new message.</value></data>
+  <data name="UnsupportedMessageHint" xml:space="preserve"><value>I understand text, voice messages and images (for example, screenshots with a comment in the caption). Please send your request in one of these forms.</value></data>
 </root>

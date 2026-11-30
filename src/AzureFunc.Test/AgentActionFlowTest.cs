@@ -337,6 +337,35 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
+    public static async Task SendAsync_ImageWithComment_ExpectModelGetsImageAndHistoryKeepsNote()
+    {
+        var context = new FlowContext(Text("На скриншоте две встречи."));
+        var image = new AgentChatImage(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, "image/png");
+
+        var reply = await context.Service.SendAsync(
+            new(User, "спиши по скриншоту", "ru") { Image = image }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("На скриншоте две встречи.", reply.Text);
+
+        var body = Assert.Single(context.Model.Requests).Body;
+        Assert.Contains("data:image/png;base64,iVBORw==", body);
+        Assert.Contains(AgentChatService.ImageNotePrefix + "спиши по скриншоту", body);
+
+        Assert.Equal(AgentChatService.ImageNotePrefix + "спиши по скриншоту", Assert.Single(context.History.Turns).UserText);
+    }
+
+    [Fact]
+    public static async Task SendAsync_ImageWithoutComment_ExpectNoteAsText()
+    {
+        var context = new FlowContext(Text("Что сделать по этому скриншоту?"));
+
+        _ = await context.Service.SendAsync(
+            new(User, string.Empty, "ru") { Image = new(new byte[] { 1 }, "image/jpeg") }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(AgentChatService.ImageWithoutCommentText, Assert.Single(context.History.Turns).UserText);
+    }
+
+    [Fact]
     public static async Task SendAsync_ModelAnswersWithJsonWithoutFunctionName_ExpectTextIsShownAsItIs()
     {
         var context = new FlowContext(Text("""Пример: {"a":1}"""));

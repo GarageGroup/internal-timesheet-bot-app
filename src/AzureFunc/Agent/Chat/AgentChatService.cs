@@ -54,7 +54,13 @@ internal sealed class AgentChatService(
                 .ConfigureAwait(false);
         }
 
-        return await RunTurnAsync(request.User, toolSet, text, request.Locale, cancellationToken).ConfigureAwait(false);
+        if (request.Image is not null)
+        {
+            // The history keeps text only, so the next turns know about the image from this note and from the answer
+            text = text.Length is 0 ? ImageWithoutCommentText : ImageNotePrefix + text;
+        }
+
+        return await RunTurnAsync(request.User, toolSet, text, request.Locale, cancellationToken, request.Image).ConfigureAwait(false);
     }
 
     public async ValueTask<string?> FindPendingActionIdAsync(AgentUserContext user, CancellationToken cancellationToken)
@@ -135,8 +141,17 @@ internal sealed class AgentChatService(
         return new(AgentActionStatus.Cancelled, action);
     }
 
+    internal const string ImageNotePrefix = "[The user has sent an image with this comment] ";
+
+    internal const string ImageWithoutCommentText = "[The user has sent an image without a comment]";
+
     private async ValueTask<AgentChatReply> RunTurnAsync(
-        AgentUserContext user, AgentToolSet toolSet, string text, string locale, CancellationToken cancellationToken)
+        AgentUserContext user,
+        AgentToolSet toolSet,
+        string text,
+        string locale,
+        CancellationToken cancellationToken,
+        AgentChatImage? image = null)
     {
         var kernel = kernelFactory.Create();
         kernel.Plugins.AddRange(toolSet.Plugins);
@@ -161,7 +176,14 @@ internal sealed class AgentChatService(
             }
         }
 
-        history.AddUserMessage(text);
+        if (image is null)
+        {
+            history.AddUserMessage(text);
+        }
+        else
+        {
+            history.AddUserMessage([new TextContent(text), new ImageContent(image.Data, image.MimeType)]);
+        }
 
         var reply = await GetReplyAsync(kernel, history, cancellationToken).ConfigureAwait(false);
 
