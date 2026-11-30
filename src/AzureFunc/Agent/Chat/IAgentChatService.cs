@@ -4,7 +4,13 @@ using System.Threading.Tasks;
 
 namespace GarageGroup.Internal.Timesheet;
 
-internal sealed record class AgentChatRequest(AgentUserContext User, string Text, string Locale);
+// Image is a picture sent by the user, for example a screenshot; Text is its caption then and may be empty
+internal sealed record class AgentChatRequest(AgentUserContext User, string Text, string Locale)
+{
+    public AgentChatImage? Image { get; init; }
+}
+
+internal sealed record class AgentChatImage(ReadOnlyMemory<byte> Data, string MimeType);
 
 // Action is set when the model has prepared tool calls that wait for the user's confirmation. Text is empty in this case
 internal sealed record class AgentChatReply(string Text, AgentPendingAction? Action = null)

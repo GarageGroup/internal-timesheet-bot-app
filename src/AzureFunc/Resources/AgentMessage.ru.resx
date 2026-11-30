@@ -13,4 +13,8 @@
   <data name="VoiceDownloadError" xml:space="preserve"><value>Не удалось скачать голосовое сообщение. Попробуйте ещё раз.</value></data>
   <data name="VoiceRecognitionError" xml:space="preserve"><value>Не удалось распознать голосовое сообщение. Попробуйте ещё раз или отправьте запрос текстом.</value></data>
   <data name="SignInUnavailable" xml:space="preserve"><value>Вход для работы с данными не настроен. Обратитесь к администратору.</value></data>
+  <data name="ImageTooLarge" xml:space="preserve"><value>Картинка слишком большая. Отправьте её как фото или уменьшите файл.</value></data>
+  <data name="ImageDownloadError" xml:space="preserve"><value>Не удалось скачать картинку. Попробуйте ещё раз.</value></data>
+  <data name="EditedMessageHint" xml:space="preserve"><value>Исправленные сообщения я не вижу. Отправьте исправленный текст новым сообщением.</value></data>
+  <data name="UnsupportedMessageHint" xml:space="preserve"><value>Я понимаю текст, голосовые сообщения и картинки (например, скриншоты с комментарием в подписи). Отправьте запрос в одном из этих видов.</value></data>
 </root>

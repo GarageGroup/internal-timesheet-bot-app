@@ -21,4 +21,12 @@ internal static class AgentMessageResource
     public const string VoiceDownloadError = "VoiceDownloadError";
 
     public const string VoiceRecognitionError = "VoiceRecognitionError";
+
+    public const string ImageTooLarge = "ImageTooLarge";
+
+    public const string ImageDownloadError = "ImageDownloadError";
+
+    public const string EditedMessageHint = "EditedMessageHint";
+
+    public const string UnsupportedMessageHint = "UnsupportedMessageHint";
 }

@@ -40,6 +40,8 @@ partial class Application
             UseAgentMessageCommand())
         .With(
             UseWelcomeCommand())
+        .With(
+            UseAgentUnsupportedMessageCommand())
         .BuildWebHookHandler();
 
     private static Dependency<IChatMiddleware> UseCultureMiddleware()
@@ -74,6 +76,10 @@ partial class Application
         =>
         Dependency.From<IChatCommand<AgentToolActionCommandIn, Unit>>(
             static serviceProvider => new AgentToolActionCommand(serviceProvider.GetRequiredService<AgentChatFeature>()));
+
+    private static Dependency<IChatCommand<AgentUnsupportedMessageCommandIn, Unit>> UseAgentUnsupportedMessageCommand()
+        =>
+        Dependency.Of<IChatCommand<AgentUnsupportedMessageCommandIn, Unit>>(new AgentUnsupportedMessageCommand());
 
     private static Dependency<IChatCommand<AgentSignOutCommandIn, Unit>> UseAgentSignOutCommand()
         =>
