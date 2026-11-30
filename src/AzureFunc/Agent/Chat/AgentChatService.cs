@@ -163,24 +163,24 @@ internal sealed class AgentChatService(
 
         history.AddUserMessage(text);
 
-        string? reply;
-        try
-        {
-            var result = await kernel.GetRequiredService<IChatCompletionService>().GetChatMessageContentAsync(
-                history,
-                new PromptExecutionSettings
-                {
-                    // Several actions requested by the user come as several tool calls of one model answer
-                    FunctionChoiceBehavior = FunctionChoiceBehavior.Auto(options: new() { AllowParallelCalls = true })
-                },
-                kernel,
-                cancellationToken).ConfigureAwait(false);
+        var reply = await GetReplyAsync(kernel, history, cancellationToken).ConfigureAwait(false);
 
-            reply = result.Content?.Trim();
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // The model sometimes writes the calls as text instead of calling the functions, copying the notes about
+        // prepared actions from the history. Then nothing is prepared and the user gets no buttons, so the model is
+        // told about it and asked once more; a second such answer is not shown to the user
+        if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, toolSet))
         {
-            throw new AgentChatException(AgentChatFailureCode.Unknown, "The chat model request has failed.", exception);
+            logger.LogWarning("The chat model has described the actions as text instead of calling the functions");
+
+            history.AddAssistantMessage(reply!);
+            history.AddUserMessage(CallsAsTextEvent);
+
+            reply = await GetReplyAsync(kernel, history, cancellationToken).ConfigureAwait(false);
+            if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, toolSet))
+            {
+                throw new AgentChatException(
+                    AgentChatFailureCode.Unknown, "The chat model has described the actions as text instead of calling the functions.");
+            }
         }
 
         if (filter.CapturedCalls.Count > 0)
@@ -196,8 +196,9 @@ internal sealed class AgentChatService(
             await historyStore.AppendAsync(
                 user,
                 text,
-                "I have prepared the actions: " + DescribeCalls(action.Calls) + " " +
-                "They are shown to the user and wait for the confirmation by one button. They have not been executed yet.",
+                // A record of the function calls, not a sample answer: the model must call the functions again, not write this
+                "[Record of my function calls, not shown to the user] " + DescribeCalls(action.Calls) + " " +
+                "The bot has shown them to the user with one confirmation button. They have not been executed yet.",
                 option.Message.MaxHistoryMessageCount,
                 cancellationToken).ConfigureAwait(false);
 
@@ -222,6 +223,48 @@ internal sealed class AgentChatService(
         {
             UserSettingsChanged = filter.UserSettingsChanged
         };
+    }
+
+    internal const string CallsAsTextEvent =
+        "[System event, not a user message] Your previous answer wrote the actions as text instead of calling the functions. " +
+        "NOTHING has been prepared, and the user has no confirmation button. Never write function names or their arguments " +
+        "as text. Call the functions now, all of them in one answer; if a parameter is missing, ask the user about it instead.";
+
+    private static async Task<string?> GetReplyAsync(Kernel kernel, ChatHistory history, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await kernel.GetRequiredService<IChatCompletionService>().GetChatMessageContentAsync(
+                history,
+                new PromptExecutionSettings
+                {
+                    // Several actions requested by the user come as several tool calls of one model answer
+                    FunctionChoiceBehavior = FunctionChoiceBehavior.Auto(options: new() { AllowParallelCalls = true })
+                },
+                kernel,
+                cancellationToken).ConfigureAwait(false);
+
+            return result.Content?.Trim();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new AgentChatException(AgentChatFailureCode.Unknown, "The chat model request has failed.", exception);
+        }
+    }
+
+    // True if the text names a function that needs confirmation and contains JSON arguments,
+    // like "'create-timesheet' with the arguments {"date":...}"
+    private bool DescribesCalls(string? reply, AgentToolSet toolSet)
+    {
+        if (string.IsNullOrEmpty(reply) || reply.Contains("{\"", StringComparison.Ordinal) is false)
+        {
+            return false;
+        }
+
+        return toolSet.Plugins
+            .SelectMany(static plugin => plugin.Select(function => (plugin.Name, function.Name)))
+            .Where(function => AgentToolInvocationFilter.RequiresConfirmation(option.NoConfirmationFunctions, function.Item1, function.Item2))
+            .Any(function => reply.Contains(function.Item2, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<CallResult> InvokeCallAsync(AgentToolSet toolSet, AgentActionCall call, CancellationToken cancellationToken)

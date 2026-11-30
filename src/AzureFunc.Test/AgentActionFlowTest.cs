@@ -306,6 +306,47 @@ public static class AgentActionFlowTest
         Assert.Contains("NONE of them has been prepared", context.Model.Requests[^1].Body);
     }
 
+    private const string CallsAsText =
+        "Подготовлены действия (выполнятся после подтверждения одной кнопкой): 'create-timesheet' с аргументами " + CreateArguments + ".";
+
+    [Fact]
+    public static async Task SendAsync_ModelWritesCallsAsTextThenCallsFunction_ExpectActionIsPrepared()
+    {
+        var context = new FlowContext(Text(CallsAsText), ToolCall("Timesheet-create-timesheet", CreateArguments));
+
+        var reply = await context.Service.SendAsync(new(User, "1", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(string.Empty, reply.Text);
+        Assert.Equal("create-timesheet", Assert.Single(reply.Action!.Calls).FunctionName);
+        Assert.Equal(2, context.Model.Requests.Count);
+        Assert.Contains("NOTHING has been prepared", context.Model.Requests[^1].Body);
+        Assert.Empty(context.ApiPaths);
+    }
+
+    [Fact]
+    public static async Task SendAsync_ModelWritesCallsAsTextTwice_ExpectFailureAndTextIsNotShown()
+    {
+        var context = new FlowContext(Text(CallsAsText), Text(CallsAsText));
+
+        _ = await Assert.ThrowsAsync<AgentChatException>(
+            async () => await context.Service.SendAsync(new(User, "1", "ru"), TestContext.Current.CancellationToken));
+
+        Assert.Empty(context.Actions.Actions);
+        Assert.Empty(context.History.Turns);
+        Assert.Empty(context.ApiPaths);
+    }
+
+    [Fact]
+    public static async Task SendAsync_ModelAnswersWithJsonWithoutFunctionName_ExpectTextIsShownAsItIs()
+    {
+        var context = new FlowContext(Text("""Пример: {"a":1}"""));
+
+        var reply = await context.Service.SendAsync(new(User, "покажи пример", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("""Пример: {"a":1}""", reply.Text);
+        Assert.Single(context.Model.Requests);
+    }
+
     [Fact]
     public static async Task ConfirmActionAsync_ActionIsExpiredOrBelongsToAnotherUser_ExpectNotFoundAndNoApiCall()
     {
