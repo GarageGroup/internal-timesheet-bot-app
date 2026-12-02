@@ -8,6 +8,8 @@ using Azure.Core;
 using Azure.Data.Tables;
 using Azure.Identity;
 using Azure.Storage.Blobs;
+using GarageGroup.Infra;
+using GarageGroup.Infra.Telegram.Bot;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -52,6 +54,7 @@ partial class ApplicationHost
             store: new TableAgentSignInStore(new TableClient(option.Storage.ConnectionString, signIn.TableName)),
             tokenClient: tokenClient,
             protector: new AesGcmAgentTokenProtector(signIn.TokenEncryptionKey),
+            userBinder: new ScopedAgentUserBinder(serviceProvider.GetRequiredService<IServiceScopeFactory>()),
             timeProvider: TimeProvider.System,
             logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentSignInService>());
 
@@ -79,6 +82,25 @@ partial class ApplicationHost
             var assertion = await credential.GetTokenAsync(new([EntraTokenClient.ClientAssertionScope]), cancellationToken).ConfigureAwait(false);
             return assertion.Token;
         };
+    }
+
+    // The sign-in service is a singleton, while the Dataverse API is registered per scope
+    private sealed class ScopedAgentUserBinder(IServiceScopeFactory scopeFactory) : IAgentUserBinder
+    {
+        public async ValueTask<AgentUserBindingStatus> BindAsync(AgentUserBindingIn input, CancellationToken cancellationToken)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+
+            var dataverseApi = scope.ServiceProvider.GetRequiredService<IDataverseApiClient>();
+
+            var binder = new DataverseAgentUserBinder(
+                entityGetApi: dataverseApi,
+                entitySetGetApi: dataverseApi,
+                entityUpdateApi: dataverseApi,
+                botApi: scope.ServiceProvider.GetRequiredService<BotProvider>().BotApi);
+
+            return await binder.BindAsync(input, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static AgentChatFeature ResolveAgentChatFeature(IServiceProvider serviceProvider)
