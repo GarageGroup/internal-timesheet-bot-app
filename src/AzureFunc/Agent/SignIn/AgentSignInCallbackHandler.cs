@@ -54,10 +54,10 @@ internal sealed class AgentSignInCallbackHandler(IAgentSignInService signInServi
             return new(HttpStatusCode.OK, AgentSignInPage.BuildConfirmation(pending, code));
         }
 
-        var completed = await signInService.CompleteAsync(state, code, cancellationToken).ConfigureAwait(false);
-        if (completed is null)
+        var result = await signInService.CompleteAsync(state, code, cancellationToken).ConfigureAwait(false);
+        if (result.Pending is not AgentPendingSignIn completed)
         {
-            return CreateFailure(pending.Locale);
+            return CreateFailure(pending.Locale, failure: result.Failure);
         }
 
         try
@@ -82,7 +82,8 @@ internal sealed class AgentSignInCallbackHandler(IAgentSignInService signInServi
         return new(HttpStatusCode.OK, AgentSignInPage.BuildSuccess(completed.Locale, botUsername));
     }
 
-    private static AgentSignInCallbackResponse CreateFailure(string locale, HttpStatusCode statusCode = HttpStatusCode.OK)
+    private static AgentSignInCallbackResponse CreateFailure(
+        string locale, HttpStatusCode statusCode = HttpStatusCode.OK, AgentSignInFailure failure = AgentSignInFailure.LinkInvalid)
         =>
-        new(statusCode, AgentSignInPage.BuildFailure(locale));
+        new(statusCode, AgentSignInPage.BuildFailure(locale, failure));
 }

@@ -19,6 +19,8 @@ public static class AgentSignInTest
 
     private static readonly AgentUserContext User = new(TelegramUserId: 15, TelegramChatId: 27);
 
+    private static readonly Guid EntraObjectId = new("6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8");
+
     private static readonly AgentSignInOption Option = new(
         TenantId: "tenant-id",
         ClientId: "client-id",
@@ -51,12 +53,12 @@ public static class AgentSignInTest
     public static async Task TokenClient_RedeemCode_ExpectFormWithClientAssertionAndParsedTokens()
     {
         var handler = new FakeHttpMessageHandler(
-            static _ => FakeHttpMessageHandler.Json("""{"access_token":"access","refresh_token":"refresh","expires_in":3600}"""));
+            static _ => FakeHttpMessageHandler.Json("""{"access_token":"access","refresh_token":"refresh","id_token":"id","expires_in":3600}"""));
 
         var client = new EntraTokenClient(new(handler), Option, static _ => new("assertion"));
         var actual = await client.RedeemCodeAsync("auth-code", "verifier", "openid scope", TestContext.Current.CancellationToken);
 
-        Assert.Equal(new("access", "refresh", TimeSpan.FromHours(1)), actual);
+        Assert.Equal(new("access", "refresh", TimeSpan.FromHours(1)) { IdToken = "id" }, actual);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://login.microsoftonline.com/tenant-id/oauth2/v2.0/token", request.Uri.AbsoluteUri);
@@ -131,7 +133,9 @@ public static class AgentSignInTest
 
         var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
 
-        Assert.Equal(User, actual?.User);
+        Assert.Equal(User, actual.Pending?.User);
+        Assert.Equal(AgentSignInFailure.None, actual.Failure);
+        Assert.Equal([new AgentUserBindingIn(EntraObjectId, User.TelegramUserId)], context.Binder.Calls);
         Assert.Equal([("redeem", "auth-code", codeVerifier, "openid offline_access api://timesheet/.default")], context.TokenClient.Calls);
         Assert.Empty(context.Store.Pending);
 
@@ -139,7 +143,8 @@ public static class AgentSignInTest
         Assert.NotEqual("refresh-1", storedToken);
         Assert.Equal("refresh-1", context.Protector.Unprotect(storedToken, User.TelegramUserId));
 
-        Assert.Null(await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken));
+        var repeated = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+        Assert.Equal(new AgentSignInResult(null, AgentSignInFailure.LinkInvalid), repeated);
         _ = Assert.Single(context.TokenClient.Calls);
 
         // The access token received during the sign-in is reused
@@ -155,7 +160,10 @@ public static class AgentSignInTest
 
         context.Time.Now = context.Time.Now.AddMinutes(10);
 
-        Assert.Null(await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken));
+        var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new AgentSignInResult(null, AgentSignInFailure.LinkInvalid), actual);
+        Assert.Empty(context.Binder.Calls);
         Assert.Empty(context.TokenClient.Calls);
         Assert.Empty(context.Store.Pending);
         Assert.Empty(context.Store.RefreshTokens);
@@ -169,9 +177,91 @@ public static class AgentSignInTest
 
         context.TokenClient.Failure = new EntraTokenException("invalid code", isGrantInvalid: true);
 
-        Assert.Null(await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken));
+        var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new AgentSignInResult(null, AgentSignInFailure.LinkInvalid), actual);
+        Assert.Empty(context.Binder.Calls);
         Assert.Empty(context.Store.Pending);
         Assert.Empty(context.Store.RefreshTokens);
+    }
+
+    [Theory]
+    [InlineData(nameof(AgentUserBindingStatus.UserNotFound), nameof(AgentSignInFailure.UserNotFound))]
+    [InlineData(nameof(AgentUserBindingStatus.TelegramUserAlreadyLinked), nameof(AgentSignInFailure.TelegramUserAlreadyLinked))]
+    public static async Task CompleteAsync_UserIsNotBound_ExpectFailureAndNoStoredToken(string bindingStatusName, string expectedName)
+    {
+        var bindingStatus = Enum.Parse<AgentUserBindingStatus>(bindingStatusName);
+        var expected = Enum.Parse<AgentSignInFailure>(expectedName);
+
+        var context = new SignInContext();
+        var state = await context.StartSignInAsync();
+
+        context.Binder.Status = bindingStatus;
+
+        var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new AgentSignInResult(null, expected), actual);
+        Assert.Empty(context.Store.Pending);
+        Assert.Empty(context.Store.RefreshTokens);
+        Assert.Null(await context.Service.GetAccessTokenAsync(User, Audience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public static async Task CompleteAsync_BindingFails_ExpectUnknownFailureAndNoStoredToken()
+    {
+        var context = new SignInContext();
+        var state = await context.StartSignInAsync();
+
+        context.Binder.Failure = new InvalidOperationException("dataverse failure");
+
+        var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new AgentSignInResult(null, AgentSignInFailure.Unknown), actual);
+        Assert.Empty(context.Store.RefreshTokens);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not a token")]
+    [InlineData("header.!!!.signature")]
+    [InlineData("header.bm90IGpzb24.signature")]
+    [InlineData("header.e30.signature")]
+    [InlineData("header.eyJvaWQiOiJub3QgYSBndWlkIn0.signature")]
+    public static async Task CompleteAsync_IdTokenHasNoObjectId_ExpectUnknownFailureAndUserIsNotBound(string? idToken)
+    {
+        var context = new SignInContext();
+        var state = await context.StartSignInAsync();
+
+        context.TokenClient.IdToken = idToken;
+
+        var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new AgentSignInResult(null, AgentSignInFailure.Unknown), actual);
+        Assert.Empty(context.Binder.Calls);
+        Assert.Empty(context.Store.RefreshTokens);
+    }
+
+    [Theory]
+    [InlineData(nameof(AgentUserBindingStatus.UserNotFound), "не найдена")]
+    [InlineData(nameof(AgentUserBindingStatus.TelegramUserAlreadyLinked), "уже привязан")]
+    public static async Task CallbackHandler_UserIsNotBound_ExpectFailurePageWithReasonAndUserIsNotNotified(
+        string bindingStatusName, string expectedText)
+    {
+        var context = new SignInContext();
+        var state = await context.StartSignInAsync();
+        context.Binder.Status = Enum.Parse<AgentUserBindingStatus>(bindingStatusName);
+
+        var notifier = new FakeNotifier();
+        var handler = new AgentSignInCallbackHandler(context.Service, notifier, NullLogger.Instance);
+
+        var actual = await handler.HandleAsync(
+            new Dictionary<string, string> { ["state"] = state, ["code"] = "auth-code", ["confirm"] = "1" },
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains("Не удалось войти", actual.Html);
+        Assert.Contains(expectedText, actual.Html);
+        Assert.Empty(notifier.Notified);
     }
 
     [Fact]
@@ -345,7 +435,7 @@ public static class AgentSignInTest
 
         var completed = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
 
-        Assert.Equal(345, completed?.SignInMessageId);
+        Assert.Equal(345, completed.Pending?.SignInMessageId);
         Assert.Empty(context.Store.Pending);
     }
 
@@ -392,17 +482,23 @@ public static class AgentSignInTest
         _ = Assert.Single(context.Store.RefreshTokens);
     }
 
+    private static string CreateIdToken(string payloadJson)
+        =>
+        "header." + Convert.ToBase64String(Encoding.UTF8.GetBytes(payloadJson)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".signature";
+
     private sealed class SignInContext
     {
         internal SignInContext()
             =>
-            Service = new(Option, Audience, Store, TokenClient, Protector, Time, NullLogger.Instance);
+            Service = new(Option, Audience, Store, TokenClient, Protector, Binder, Time, NullLogger.Instance);
 
         internal FakeSignInStore Store { get; } = new();
 
         internal FakeTokenClient TokenClient { get; } = new();
 
         internal AesGcmAgentTokenProtector Protector { get; } = new(Option.TokenEncryptionKey);
+
+        internal FakeUserBinder Binder { get; } = new();
 
         internal MutableTimeProvider Time { get; } = new();
 
@@ -454,6 +550,8 @@ public static class AgentSignInTest
 
         internal EntraTokenException? Failure { get; set; }
 
+        internal string? IdToken { get; set; } = CreateIdToken($"{{\"oid\":\"{EntraObjectId}\"}}");
+
         public ValueTask<EntraTokenSet> RedeemCodeAsync(string code, string codeVerifier, string scope, CancellationToken cancellationToken)
             =>
             Respond(("redeem", code, codeVerifier, scope));
@@ -470,7 +568,26 @@ public static class AgentSignInTest
             }
 
             Calls.Add(call);
-            return new(new EntraTokenSet($"access-{Calls.Count}", $"refresh-{Calls.Count}", TimeSpan.FromHours(1)));
+            return new(
+                new EntraTokenSet($"access-{Calls.Count}", $"refresh-{Calls.Count}", TimeSpan.FromHours(1))
+                {
+                    IdToken = IdToken
+                });
+        }
+    }
+
+    private sealed class FakeUserBinder : IAgentUserBinder
+    {
+        internal List<AgentUserBindingIn> Calls { get; } = [];
+
+        internal AgentUserBindingStatus Status { get; set; } = AgentUserBindingStatus.Bound;
+
+        internal Exception? Failure { get; set; }
+
+        public ValueTask<AgentUserBindingStatus> BindAsync(AgentUserBindingIn input, CancellationToken cancellationToken)
+        {
+            Calls.Add(input);
+            return Failure is null ? new(Status) : throw Failure;
         }
     }
 

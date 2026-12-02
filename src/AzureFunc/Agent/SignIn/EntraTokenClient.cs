@@ -79,7 +79,10 @@ internal sealed class EntraTokenClient(
                     string.Equals(token?.Error, "interaction_required", StringComparison.Ordinal));
         }
 
-        return new(token.AccessToken, token.RefreshToken, TimeSpan.FromSeconds(token.ExpiresIn));
+        return new(token.AccessToken, token.RefreshToken, TimeSpan.FromSeconds(token.ExpiresIn))
+        {
+            IdToken = token.IdToken
+        };
     }
 
     private sealed record class TokenJson
@@ -89,6 +92,9 @@ internal sealed class EntraTokenClient(
 
         [System.Text.Json.Serialization.JsonPropertyName("refresh_token")]
         public string? RefreshToken { get; init; }
+
+        [System.Text.Json.Serialization.JsonPropertyName("id_token")]
+        public string? IdToken { get; init; }
 
         [System.Text.Json.Serialization.JsonPropertyName("expires_in")]
         public int ExpiresIn { get; init; }
