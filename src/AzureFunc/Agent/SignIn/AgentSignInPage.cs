@@ -73,11 +73,28 @@ internal static class AgentSignInPage
         return true;
     }
 
-    internal static string BuildFailure(string locale)
-        =>
-        GetLocale(locale) is "en"
-            ? BuildPage("en", "Sign-in failed", "<p>The link is invalid or has expired. Send a message to the bot to get a new one.</p>")
-            : BuildPage("ru", "Не удалось войти", "<p>Ссылка недействительна или устарела. Напишите боту, чтобы получить новую.</p>");
+    internal static string BuildFailure(string locale, AgentSignInFailure failure = AgentSignInFailure.LinkInvalid)
+    {
+        var isEnglish = GetLocale(locale) is "en";
+
+        var text = failure switch
+        {
+            AgentSignInFailure.UserNotFound => isEnglish
+                ? "Your account was not found in the time tracking service. Contact the administrator."
+                : "Ваша учётная запись не найдена в сервисе учёта времени. Обратитесь к администратору.",
+            AgentSignInFailure.TelegramUserAlreadyLinked => isEnglish
+                ? "This Telegram account is already linked to another user of the time tracking service. Contact the administrator."
+                : "Этот Telegram-аккаунт уже привязан к другому пользователю сервиса учёта времени. Обратитесь к администратору.",
+            AgentSignInFailure.Unknown => isEnglish
+                ? "Something went wrong. Send a message to the bot to get a new link and try again."
+                : "Что-то пошло не так. Напишите боту, чтобы получить новую ссылку, и попробуйте ещё раз.",
+            _ => isEnglish
+                ? "The link is invalid or has expired. Send a message to the bot to get a new one."
+                : "Ссылка недействительна или устарела. Напишите боту, чтобы получить новую."
+        };
+
+        return BuildPage(isEnglish ? "en" : "ru", isEnglish ? "Sign-in failed" : "Не удалось войти", $"<p>{text}</p>");
+    }
 
     private static string BuildPage(string language, string title, string body, string head = "")
         =>

@@ -84,5 +84,7 @@ partial class Application
     private static Dependency<IChatCommand<AgentSignOutCommandIn, Unit>> UseAgentSignOutCommand()
         =>
         Dependency.From<IChatCommand<AgentSignOutCommandIn, Unit>>(
-            static serviceProvider => new AgentSignOutCommand(serviceProvider.GetRequiredService<AgentChatFeature>()));
+            static serviceProvider => new AgentSignOutCommand(
+                serviceProvider.GetRequiredService<AgentChatFeature>(),
+                serviceProvider.GetRequiredService<IUserAuthorizationApi>()));
 }

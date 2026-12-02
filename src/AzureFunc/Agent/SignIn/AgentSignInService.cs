@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
@@ -15,6 +16,7 @@ internal sealed class AgentSignInService(
     IAgentSignInStore store,
     IEntraTokenClient tokenClient,
     IAgentTokenProtector protector,
+    IAgentUserBinder userBinder,
     TimeProvider timeProvider,
     ILogger logger)
     : IAgentSignInService, IAgentUserTokenProvider
@@ -86,16 +88,18 @@ internal sealed class AgentSignInService(
         return null;
     }
 
-    public async ValueTask<AgentPendingSignIn?> CompleteAsync(string state, string code, CancellationToken cancellationToken)
+    public async ValueTask<AgentSignInResult> CompleteAsync(string state, string code, CancellationToken cancellationToken)
     {
         var pending = await FindPendingAsync(state, cancellationToken).ConfigureAwait(false);
         if (pending is null)
         {
-            return null;
+            return new(null, AgentSignInFailure.LinkInvalid);
         }
 
         // The link is one-time: it is removed even if the code exchange fails
         await store.DeletePendingAsync(state, cancellationToken).ConfigureAwait(false);
+
+        var userId = pending.User.TelegramUserId;
 
         EntraTokenSet tokenSet;
         try
@@ -104,18 +108,47 @@ internal sealed class AgentSignInService(
         }
         catch (EntraTokenException exception)
         {
-            logger.LogWarning(exception, "Failed to redeem the authorization code of the Telegram user {userId}", pending.User.TelegramUserId);
-            return null;
+            logger.LogWarning(exception, "Failed to redeem the authorization code of the Telegram user {userId}", userId);
+            return new(null, AgentSignInFailure.LinkInvalid);
         }
 
         if (string.IsNullOrEmpty(tokenSet.RefreshToken))
         {
             logger.LogError("The token endpoint has not returned a refresh token. The offline_access scope must be granted");
-            return null;
+            return new(null, AgentSignInFailure.Unknown);
         }
 
-        await SaveTokensAsync(pending.User.TelegramUserId, GetScope(signInAudience), tokenSet, cancellationToken).ConfigureAwait(false);
-        return pending;
+        if (GetEntraObjectId(tokenSet.IdToken) is not Guid entraObjectId)
+        {
+            logger.LogError("The token endpoint has not returned an ID token with the object identifier of the user");
+            return new(null, AgentSignInFailure.Unknown);
+        }
+
+        AgentUserBindingStatus bindingStatus;
+        try
+        {
+            bindingStatus = await userBinder.BindAsync(new(entraObjectId, userId), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Failed to bind the Telegram user {userId} to the user {entraObjectId}", userId, entraObjectId);
+            return new(null, AgentSignInFailure.Unknown);
+        }
+
+        if (bindingStatus is not AgentUserBindingStatus.Bound)
+        {
+            logger.LogWarning(
+                "The Telegram user {userId} was not bound to the user {entraObjectId}: {bindingStatus}", userId, entraObjectId, bindingStatus);
+
+            return new(
+                null,
+                bindingStatus is AgentUserBindingStatus.UserNotFound
+                    ? AgentSignInFailure.UserNotFound
+                    : AgentSignInFailure.TelegramUserAlreadyLinked);
+        }
+
+        await SaveTokensAsync(userId, GetScope(signInAudience), tokenSet, cancellationToken).ConfigureAwait(false);
+        return new(pending);
     }
 
     public async ValueTask SignOutAsync(long telegramUserId, CancellationToken cancellationToken)
@@ -199,6 +232,35 @@ internal sealed class AgentSignInService(
     private static string GetScope(string audience)
         =>
         audience.TrimEnd('/') + "/.default";
+
+    // The ID token comes directly from the token endpoint over TLS, so its signature does not have to be validated
+    private static Guid? GetEntraObjectId(string? idToken)
+    {
+        var parts = idToken?.Split('.');
+        if (parts is not { Length: 3 })
+        {
+            return null;
+        }
+
+        try
+        {
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            payload = payload.PadRight(payload.Length + ((4 - (payload.Length % 4)) % 4), '=');
+
+            using var document = JsonDocument.Parse(Convert.FromBase64String(payload));
+
+            return document.RootElement.ValueKind is JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("oid", out var oid) &&
+                oid.ValueKind is JsonValueKind.String &&
+                Guid.TryParse(oid.GetString(), out var objectId)
+                    ? objectId
+                    : null;
+        }
+        catch (Exception exception) when (exception is FormatException or JsonException)
+        {
+            return null;
+        }
+    }
 
     private static string CreateRandomValue()
         =>
