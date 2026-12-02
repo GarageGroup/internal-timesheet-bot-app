@@ -157,7 +157,7 @@ internal sealed class AgentChatService(
         kernel.Plugins.AddRange(toolSet.Plugins);
 
         var filter = new AgentToolInvocationFilter(
-            option.NoConfirmationFunctions, option.UserSettingsFunctions, entityCache, user.TelegramUserId);
+            option.NoConfirmationFunctions, option.UserSettingsFunctions, entityCache, user.TelegramUserId, logger);
         kernel.AutoFunctionInvocationFilters.Add(filter);
 
         var history = new ChatHistory(await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false));

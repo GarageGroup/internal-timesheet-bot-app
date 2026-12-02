@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.SemanticKernel;
 
 namespace GarageGroup.Internal.Timesheet;
@@ -16,7 +17,8 @@ internal sealed class AgentToolInvocationFilter(
     IReadOnlySet<string> noConfirmationFunctions,
     IReadOnlySet<string> userSettingsFunctions,
     AgentEntityCache entityCache,
-    long telegramUserId)
+    long telegramUserId,
+    ILogger logger)
     : IAutoFunctionInvocationFilter
 {
     internal const string PreparedResult =
@@ -151,12 +153,30 @@ internal sealed class AgentToolInvocationFilter(
             return false;
         }
 
+        if (string.IsNullOrWhiteSpace(resultText))
+        {
+            return true;
+        }
+
         try
         {
             using var document = JsonDocument.Parse(resultText);
+            var root = document.RootElement;
 
-            return document.RootElement.ValueKind is JsonValueKind.Object &&
-                document.RootElement.TryGetProperty("projects", out var projects) &&
+            if (root.ValueKind is JsonValueKind.Array)
+            {
+                return root.GetArrayLength() is 0;
+            }
+
+            // A failure of the service is described with a status, it is not an empty result
+            if (root.ValueKind is not JsonValueKind.Object || root.TryGetProperty("status", out _))
+            {
+                return false;
+            }
+
+            // The service may leave out an empty list instead of writing it as an empty array
+            return root.TryGetProperty("projects", out var projects) is false ||
+                projects.ValueKind is JsonValueKind.Null ||
                 projects.ValueKind is JsonValueKind.Array && projects.GetArrayLength() is 0;
         }
         catch (JsonException)
@@ -179,13 +199,20 @@ internal sealed class AgentToolInvocationFilter(
         if (RequiresConfirmation(noConfirmationFunctions, pluginName, GetProjectsFunctionName) ||
             context.Kernel.Plugins.TryGetFunction(pluginName, GetProjectsFunctionName, out var getProjects) is false)
         {
+            logger.LogWarning("The projects of the user cannot be requested for an empty project search");
             return searchResultText;
         }
 
         try
         {
-            var result = await getProjects.InvokeAsync(
-                context.Kernel, new() { [TopParameterName] = MaxTop }, context.CancellationToken).ConfigureAwait(false);
+            // The limit is passed only if the function has it: an unknown argument may be rejected
+            var arguments = new KernelArguments();
+            if (getProjects.Metadata.Parameters.Any(static parameter => parameter.Name is TopParameterName))
+            {
+                arguments[TopParameterName] = MaxTop;
+            }
+
+            var result = await getProjects.InvokeAsync(context.Kernel, arguments, context.CancellationToken).ConfigureAwait(false);
 
             var projectsText = result.ToString();
             if (string.IsNullOrWhiteSpace(projectsText))
@@ -200,6 +227,7 @@ internal sealed class AgentToolInvocationFilter(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            logger.LogWarning(exception, "Failed to get the projects of the user for an empty project search");
             return searchResultText;
         }
     }
