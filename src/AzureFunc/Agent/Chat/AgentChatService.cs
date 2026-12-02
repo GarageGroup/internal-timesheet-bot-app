@@ -372,7 +372,9 @@ internal sealed class AgentChatService(
             });
 
         return builder
-            .Append(" If the executed actions changed time entries, get the entries of the affected days and show them with the totals.")
+            // The bot adds the totals of a day to the block itself. A request for totals here makes the model add a summary block
+            .Append(" If the executed actions changed time entries, get the entries of the affected days and show them in a <timesheets> block.")
+            .Append(" Do not add a <summary> block.")
             .ToString();
     }
 
