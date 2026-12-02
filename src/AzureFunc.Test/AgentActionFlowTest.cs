@@ -498,6 +498,58 @@ public static class AgentActionFlowTest
         Assert.Equal(expected, Assert.Single(context.History.Turns).AssistantText);
     }
 
+    [Fact]
+    public static async Task SendAsync_SearchFindsNoProjects_ExpectModelGetsProjectsOfTheUserWithTheEmptyResult()
+    {
+        var context = new FlowContext(
+            ToolCall("Timesheet-search-projects", """{"searchText":"Herding"}"""),
+            ToolCalls(
+                ("Timesheet-search-projects", """{"searchText":"Хердинг"}"""),
+                ("Timesheet-create-timesheet", $$"""{"date":"2026-11-27","id":"{{HyrdingId}}","type":"Project","duration":2,"description":"#Test"}""")))
+        {
+            SearchProjectsJson = EmptySearchJson,
+            UserProjectsJson = UserProjectsJson
+        };
+
+        var reply = await context.Service.SendAsync(new(User, "спиши 2 часа на Хердинг", "ru"), TestContext.Current.CancellationToken);
+
+        // The projects of the user are requested once per turn, with the largest list
+        Assert.Equal(["/timesheet/searchProjects", "/timesheet/getProjects", "/timesheet/searchProjects"], context.ApiPaths);
+        Assert.Equal("?top=50", context.Api.Requests.Single(static request => request.Uri.AbsolutePath.EndsWith("getProjects", StringComparison.Ordinal)).Uri.Query);
+
+        var secondRequest = context.Model.Requests[1].Body;
+        Assert.Contains("Note of the bot", secondRequest, StringComparison.Ordinal);
+        Assert.Contains("Hyrding.Version 1", secondRequest, StringComparison.Ordinal);
+
+        // A project taken from the added list is shown by its name in the prepared action
+        Assert.NotNull(reply.Action);
+        Assert.Contains(new AgentActionArgument("id", HyrdingId, "Hyrding.Version 1"), Assert.Single(reply.Action.Calls).Arguments);
+    }
+
+    [Fact]
+    public static async Task SendAsync_SearchFindsNoProjectsAndProjectsOfTheUserFail_ExpectModelGetsTheEmptyResultAsItIs()
+    {
+        var context = new FlowContext(
+            ToolCall("Timesheet-search-projects", """{"searchText":"Herding"}"""),
+            Text("Проект не найден."))
+        {
+            SearchProjectsJson = EmptySearchJson,
+            UserProjectsStatusCode = System.Net.HttpStatusCode.InternalServerError
+        };
+
+        var reply = await context.Service.SendAsync(new(User, "найди проект Herding", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Проект не найден.", reply.Text);
+        Assert.DoesNotContain("Note of the bot", context.Model.Requests[1].Body, StringComparison.Ordinal);
+    }
+
+    private const string HyrdingId = "5d2f1c7e-8a41-4c0b-9a57-3f6f2f0f4b11";
+
+    private const string EmptySearchJson = """{"isSuccess":true,"projects":[]}""";
+
+    private const string UserProjectsJson =
+        $$"""{"projects":[{"id":"{{HyrdingId}}","name":"Hyrding.Version 1","type":"Project"},{"id":"{{ProjectId}}","name":"E2E Role test","type":"Project"}]}""";
+
     [Theory]
     [InlineData("{}", "?top=20")]
     [InlineData("""{"top":5}""", "?top=5")]
@@ -609,7 +661,11 @@ public static class AgentActionFlowTest
                 request => request.RequestUri!.AbsolutePath.EndsWith("swagger.json", StringComparison.Ordinal)
                     ? FakeHttpMessageHandler.Json(Specification)
                     : request.RequestUri.AbsolutePath.EndsWith("searchProjects", StringComparison.Ordinal)
-                        ? FakeHttpMessageHandler.Json($$"""{"isSuccess":true,"projects":[{"id":"{{ProjectId}}","name":"E2E Role test","type":"Project"}]}""")
+                        ? FakeHttpMessageHandler.Json(SearchProjectsJson)
+                        : request.RequestUri.AbsolutePath.EndsWith("getProjects", StringComparison.Ordinal) && UserProjectsStatusCode is not System.Net.HttpStatusCode.OK
+                        ? FakeHttpMessageHandler.Json("""{"title":"about:blank","status":500}""", UserProjectsStatusCode)
+                        : request.RequestUri.AbsolutePath.EndsWith("getProjects", StringComparison.Ordinal) && UserProjectsJson is not null
+                        ? FakeHttpMessageHandler.Json(UserProjectsJson)
                         : request.RequestUri.AbsolutePath.EndsWith("getTimesheets", StringComparison.Ordinal)
                         ? FakeHttpMessageHandler.Json(TimesheetsJson)
                         : FakeHttpMessageHandler.Json(
@@ -646,6 +702,14 @@ public static class AgentActionFlowTest
         internal FakeHttpMessageHandler Model { get; }
 
         internal FakeHttpMessageHandler Api { get; }
+
+        internal string SearchProjectsJson { get; set; } =
+            $$"""{"isSuccess":true,"projects":[{"id":"{{ProjectId}}","name":"E2E Role test","type":"Project"}]}""";
+
+        // The projects of the user; the common success body is returned if they are not set
+        internal string? UserProjectsJson { get; set; }
+
+        internal System.Net.HttpStatusCode UserProjectsStatusCode { get; set; } = System.Net.HttpStatusCode.OK;
 
         internal System.Net.HttpStatusCode ApiStatusCode { get; set; } = System.Net.HttpStatusCode.OK;
 
