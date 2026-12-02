@@ -498,6 +498,28 @@ public static class AgentActionFlowTest
         Assert.Equal(expected, Assert.Single(context.History.Turns).AssistantText);
     }
 
+    [Theory]
+    [InlineData("""{"isSuccess":true,"projects":[]}""", true)]
+    [InlineData("""{"projects":null}""", true)]
+    [InlineData("{}", true)]
+    [InlineData("[]", true)]
+    [InlineData("", true)]
+    [InlineData("""{"title":"about:blank","status":403}""", false)]
+    [InlineData("""{"projects":[{"id":"839bb7ea-6e1f-4ba0-a5fb-a63769a20e65","name":"E2E Role test","type":"Project"}]}""", false)]
+    public static async Task SendAsync_SearchResultOfAnyForm_ExpectProjectsOfTheUserAreAddedOnlyToAnEmptyOne(string searchJson, bool expected)
+    {
+        var context = new FlowContext(ToolCall("Timesheet-search-projects", """{"searchText":"Herding"}"""), Text("Ответ."))
+        {
+            SearchProjectsJson = searchJson,
+            UserProjectsJson = UserProjectsJson
+        };
+
+        _ = await context.Service.SendAsync(new(User, "найди проект Herding", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, context.ApiPaths.Contains("/timesheet/getProjects"));
+        Assert.Equal(expected, context.Model.Requests[1].Body.Contains("Hyrding.Version 1", StringComparison.Ordinal));
+    }
+
     [Fact]
     public static async Task SendAsync_SearchFindsNoProjects_ExpectModelGetsProjectsOfTheUserWithTheEmptyResult()
     {
