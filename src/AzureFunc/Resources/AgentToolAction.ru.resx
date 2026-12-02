@@ -102,6 +102,10 @@
   <data name="Arg_create_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
   <data name="TimesheetTotal" xml:space="preserve"><value>Итого</value></data>
   <data name="TimesheetPeriodTotal" xml:space="preserve"><value>Итого за период</value></data>
+  <data name="MeetingCountOne" xml:space="preserve"><value>{0} встреча</value></data>
+  <data name="MeetingCountFew" xml:space="preserve"><value>{0} встречи</value></data>
+  <data name="MeetingCountMany" xml:space="preserve"><value>{0} встреч</value></data>
+  <data name="MeetingCancelled" xml:space="preserve"><value>отменена</value></data>
   <data name="HoursUnit" xml:space="preserve"><value>ч</value></data>
   <data name="PreviewHintMany" xml:space="preserve"><value>Пока ничего не изменено. Проверьте действия и подтвердите их все одной кнопкой.</value></data>
   <data name="PreviewTitleMany" xml:space="preserve"><value>Подготовлено действий: {0}</value></data>

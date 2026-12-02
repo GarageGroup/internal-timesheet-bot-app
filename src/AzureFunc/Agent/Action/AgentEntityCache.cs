@@ -82,9 +82,31 @@ internal sealed partial class AgentEntityCache
             return;
         }
 
+        // An MCP tool returns its JSON as the text of the result, so a string that holds JSON is read as well
+        if (element.ValueKind is JsonValueKind.String && element.GetString() is { Length: > 1 } json && json[0] is '{' or '[')
+        {
+            try
+            {
+                using var nested = JsonDocument.Parse(json);
+                Remember(entities, nested.RootElement, depth + 1);
+            }
+            catch (JsonException)
+            {
+                // The text only looks like JSON
+            }
+
+            return;
+        }
+
         if (element.ValueKind is not JsonValueKind.Object)
         {
             return;
+        }
+
+        // A person found by the calendar is remembered by the address, so the preview shows the name instead of it
+        if (GetText(element, "email") is { } email && email.Contains('@') && GetText(element, "name") is { Length: > 0 } personName)
+        {
+            entities.Set(email.Trim(), new(personName));
         }
 
         if (element.TryGetProperty("id", out var idElement) && idElement.ValueKind is JsonValueKind.String &&

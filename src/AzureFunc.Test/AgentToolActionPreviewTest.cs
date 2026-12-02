@@ -602,6 +602,43 @@ public static class AgentToolActionPreviewTest
     }
 
     [Fact]
+    public static void EntityCache_McpResultWithJsonInText_ExpectMeetingsAndPeopleRemembered()
+    {
+        var cache = new AgentEntityCache();
+        var meetingId = "AAMkAGE4NDI2ZDJiLWMwYWUt" + new string('x', 120);
+
+        // An MCP tool result: the JSON of the tool is the text of a content block
+        var meetings = $$"""{"meetings":[{"id":"{{meetingId}}","name":"Test (2026-12-02 17:00)","subject":"Test"}]}""";
+        var people = """[{"name":"Kristina Yakovleva","email":"kyakovleva@example.com"}]""";
+        cache.Remember(15, System.Text.Json.JsonSerializer.Serialize(new { content = new[] { new { type = "text", text = meetings } } }));
+        cache.Remember(15, System.Text.Json.JsonSerializer.Serialize(new { content = new[] { new { type = "text", text = people } } }));
+
+        Assert.Equal("Test (2026-12-02 17:00)", cache.FindDisplay(15, meetingId));
+        Assert.Equal("Kristina Yakovleva", cache.FindDisplay(15, "KYakovleva@example.com"));
+    }
+
+    [Fact]
+    public static void Build_MeetingAttendeesWithNames_ExpectNamesAndMe()
+    {
+        var localizer = new DictionaryLocalizer(
+            new()
+            {
+                ["PreviewHint"] = "Проверьте параметры.",
+                ["Arg_create_meeting_attendees"] = "Участники",
+                ["Value_me"] = "Я"
+            });
+
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("attendees", "me, kyakovleva@example.com", "me, Kristina Yakovleva")),
+            localizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Участники</th><td>Я, Kristina Yakovleva</td></tr>", rich);
+    }
+
+    [Fact]
     public static void Build_UpdateMeeting_ExpectMeetingNameWithDateScopeAndNewTime()
     {
         var localizer = new DictionaryLocalizer(
@@ -620,7 +657,7 @@ public static class AgentToolActionPreviewTest
         var (rich, _) = AgentToolActionPreview.Build(
             CreateAction(
                 "update_meeting",
-                new AgentActionArgument("meetingId", "AAMk...", "2026-12-01 16:00 Тест создания"),
+                new AgentActionArgument("meetingId", "AAMk...", "Тест создания (2026-12-01 16:00)"),
                 new AgentActionArgument("scope", "series"),
                 new AgentActionArgument("startTime", "15:00"),
                 new AgentActionArgument("addAttendees", "me, anna@example.com")),
@@ -629,7 +666,7 @@ public static class AgentToolActionPreviewTest
 
         Assert.Equal(
             "<p><b>Изменить встречу</b></p><table compact>" +
-            "<tr><th align=\"left\">Встреча</th><td>1 декабря 2026, вторник 16:00 Тест создания</td></tr>" +
+            "<tr><th align=\"left\">Встреча</th><td>Тест создания (1 декабря 2026, вторник 16:00)</td></tr>" +
             "<tr><th align=\"left\">Что меняем</th><td>Вся серия</td></tr>" +
             "<tr><th align=\"left\">Новое время начала</th><td>15:00</td></tr>" +
             "<tr><th align=\"left\">Пригласить</th><td>Я, anna@example.com</td></tr>" +

@@ -246,11 +246,15 @@ internal static partial class AgentToolActionPreview
                 AgentProjectTypeIcon.Find(argument.Value),
                 Find(localizer, ValuePrefix + argument.Value)
                     ?? string.Join(", ", argument.Value.Split(", ").Select(item => Find(localizer, ValuePrefix + item) ?? item)))
-            : AgentEntityCache.ValueTokenRegex().Replace(
-                argument.Display,
-                match => AgentProjectTypeIcon.Find(match.Groups[1].Value)
-                    ?? Find(localizer, ValuePrefix + match.Groups[1].Value)
-                    ?? match.Groups[1].Value);
+            : string.Join(
+                ", ",
+                AgentEntityCache.ValueTokenRegex().Replace(
+                    argument.Display,
+                    match => AgentProjectTypeIcon.Find(match.Groups[1].Value)
+                        ?? Find(localizer, ValuePrefix + match.Groups[1].Value)
+                        ?? match.Groups[1].Value)
+                .Split(", ")
+                .Select(item => Find(localizer, ValuePrefix + item) ?? item));
 
         // A date and time, such as the start of a meeting, is shown as the date and the time of day the model passed.
         // The offset is not shown: the model passes the time in the time zone of the user

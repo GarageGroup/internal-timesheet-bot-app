@@ -30,10 +30,18 @@ internal static class AgentChatReplySender
                 LocalizeType = type => LocalizeType(localizer, type)
             };
 
-            // A long report of time entries comes as several messages
-            foreach (var message in AgentTimesheetHtml.Expand(AgentChoiceHtml.Expand(reply.Text), labels, locale))
+            var meetingLabels = new AgentMeetingLabels(
+                Count: count => AgentMeetingHtml.SelectCountForm(
+                    count, locale, localizer[MeetingCountOne], localizer[MeetingCountFew], localizer[MeetingCountMany]),
+                Cancelled: localizer[MeetingCancelled]);
+
+            // A long report of time entries or a long list of meetings comes as several messages
+            foreach (var meetingMessage in AgentMeetingHtml.Expand(AgentChoiceHtml.Expand(reply.Text), meetingLabels, locale))
             {
-                await SendTextAsync(context, message, cancellationToken).ConfigureAwait(false);
+                foreach (var message in AgentTimesheetHtml.Expand(meetingMessage, labels, locale))
+                {
+                    await SendTextAsync(context, message, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             return;
