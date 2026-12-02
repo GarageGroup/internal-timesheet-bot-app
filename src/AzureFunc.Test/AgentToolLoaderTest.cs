@@ -164,6 +164,41 @@ public static class AgentToolLoaderTest
         _ = Assert.Single(handler.Requests);
     }
 
+    [Fact]
+    public static async Task LoadAsync_OptionalMcpServerIsDown_ExpectOtherToolsAreLoaded()
+    {
+        var handler = CreateHandler();
+        var calendar = new AgentToolOption("Calendar", AgentToolType.Mcp, new("https://down.example/mcp")) { IsOptional = true };
+
+        var loader = new AgentToolLoader([CreateTool(), calendar], handler, new FakeAgentUserTokenProvider("user-token"), NullLoggerFactory.Instance);
+        await using var toolSet = await loader.LoadAsync(User, TestContext.Current.CancellationToken);
+
+        Assert.Equal("Timesheet", Assert.Single(toolSet.Plugins).Name);
+    }
+
+    [Fact]
+    public static async Task LoadAsync_OptionalToolWithoutToken_ExpectToolIsSkippedWithoutSignInRequest()
+    {
+        var handler = CreateHandler();
+        var calendar = CreateTool() with { Name = "Calendar", IsOptional = true };
+
+        var loader = new AgentToolLoader([calendar], handler, new FakeAgentUserTokenProvider(accessToken: null), NullLoggerFactory.Instance);
+        await using var toolSet = await loader.LoadAsync(User, TestContext.Current.CancellationToken);
+
+        Assert.Empty(toolSet.Plugins);
+    }
+
+    [Fact]
+    public static async Task LoadAsync_RequiredMcpServerIsDown_ExpectException()
+    {
+        var handler = CreateHandler();
+        var calendar = new AgentToolOption("Calendar", AgentToolType.Mcp, new("https://down.example/mcp"));
+
+        var loader = new AgentToolLoader([calendar], handler, new FakeAgentUserTokenProvider("user-token"), NullLoggerFactory.Instance);
+
+        _ = await Assert.ThrowsAnyAsync<Exception>(async () => await loader.LoadAsync(User, TestContext.Current.CancellationToken));
+    }
+
     private static AgentToolLoader CreateLoader(
         FakeHttpMessageHandler handler, FakeAgentUserTokenProvider tokenProvider, AgentToolOption tool)
         =>

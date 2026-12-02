@@ -199,6 +199,7 @@ internal static partial class AgentOptionReader
                     Audience = toolSection["Audience"].OrNullIfWhiteSpace(),
                     SubscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace(),
                     SpecificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace(),
+                    IsOptional = toolSection.GetValue("IsOptional", false),
                     AllowedOperations = toolSection.GetSection("AllowedOperations").Get<string[]>() ?? [],
                     ExcludedOperations = toolSection.GetSection("ExcludedOperations").Get<string[]>() ?? [],
                     NoConfirmationOperations = toolSection.GetSection("NoConfirmationOperations").Get<string[]>() ?? [],

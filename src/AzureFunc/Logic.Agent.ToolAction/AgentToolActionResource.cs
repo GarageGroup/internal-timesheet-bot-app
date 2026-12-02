@@ -14,6 +14,12 @@ internal static class AgentToolActionResource
     // '<prefix><argument>' names another argument whose value is used as the label of this one
     public const string LabelFromPrefix = "LabelFrom_";
 
+    // '<prefix><repeat>' describes a meeting series repeated every N periods, {0} is N
+    public const string RepeatIntervalPrefix = "RepeatEvery_";
+
+    // '<prefix><function>_<argument>' hides an argument that repeats another one, such as the name of a project next to its identifier
+    public const string HiddenPrefix = "Hidden_";
+
     public const string DefaultTitle = "DefaultTitle";
 
     public const string PreviewHint = "PreviewHint";
