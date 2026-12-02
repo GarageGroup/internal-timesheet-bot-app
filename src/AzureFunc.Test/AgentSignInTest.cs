@@ -73,6 +73,48 @@ public static class AgentSignInTest
         Assert.Null(form["client_secret"]);
     }
 
+    [Fact]
+    public static async Task TokenClient_ClientSecret_ExpectSecretInsteadOfAssertion()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json("""{"access_token":"access","refresh_token":"refresh","expires_in":3600}"""));
+
+        // Generated for every run: no secret, even a fake one, is kept in the repository
+        var clientSecret = Guid.NewGuid().ToString("N");
+
+        var assertionRequested = false;
+        var client = new EntraTokenClient(
+            new(handler),
+            Option with { ClientSecret = clientSecret },
+            _ =>
+            {
+                assertionRequested = true;
+                return new("assertion");
+            });
+
+        _ = await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken);
+
+        var form = HttpUtility.ParseQueryString(Assert.Single(handler.Requests).Body);
+        Assert.Equal(clientSecret, form["client_secret"]);
+        Assert.Null(form["client_assertion"]);
+        Assert.Null(form["client_assertion_type"]);
+        Assert.False(assertionRequested);
+    }
+
+    [Fact]
+    public static async Task TokenClient_NoSecretAndNoAssertion_ExpectInvalidOperationException()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json("""{"access_token":"access","expires_in":3600}"""));
+
+        var client = new EntraTokenClient(new(handler), Option, clientAssertionProvider: null);
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken));
+
+        Assert.Empty(handler.Requests);
+    }
+
     [Theory]
     [InlineData("invalid_grant", true)]
     [InlineData("interaction_required", true)]

@@ -107,7 +107,8 @@ internal static partial class AgentOptionReader
         {
             // The identity that calls the chat model is used by default
             ManagedIdentityClientId = section["ManagedIdentityClientId"].OrNullIfWhiteSpace()
-                ?? configuration["Agent:Foundry:ManagedIdentityClientId"].OrNullIfWhiteSpace()
+                ?? configuration["Agent:Foundry:ManagedIdentityClientId"].OrNullIfWhiteSpace(),
+            ClientSecret = section["ClientSecret"].OrNullIfWhiteSpace()
         };
     }
 
