@@ -37,9 +37,29 @@ internal sealed class AgentToolInvocationFilter(
 
     internal const int MaxTop = 50;
 
+    // A search by name finds nothing if the user has written the name differently: in another alphabet, by ear,
+    // with a typo. The model rarely asks for the projects of the user on its own then, so the bot adds them to the empty result
+    internal const string SearchProjectsFunctionName = "search-projects";
+
+    internal const string GetProjectsFunctionName = "get-projects";
+
+    internal const string EmptySearchNote =
+        "[Note of the bot, not a part of the service response] The search has found no projects with this text. " +
+        "The user may have written the name differently from how it is stored: in another alphabet, by ear, with a typo " +
+        "or in an inflected form. Below are the projects of the user, the recently used ones first. Compare their names " +
+        "with what the user wrote by sound and by spelling. If one name fits, treat it as the project and ask the user " +
+        "to confirm it; if several fit, offer them as a choice. Only if none fits, search again with another spelling " +
+        "or tell the user that the project has not been found. Projects of the user: ";
+
+    internal const string EmptySearchRepeatedNote =
+        "[Note of the bot, not a part of the service response] The search has found no projects with this text either. " +
+        "Use the projects of the user from the note to the previous search result.";
+
     private readonly List<AgentActionCall> capturedCalls = [];
 
     private bool isLimitExceeded;
+
+    private bool areUserProjectsAdded;
 
     public IReadOnlyList<AgentActionCall> CapturedCalls
         =>
@@ -83,6 +103,11 @@ internal sealed class AgentToolInvocationFilter(
 
             var resultText = context.Result.ToString();
             entityCache.Remember(telegramUserId, resultText);
+
+            if (IsEmptyProjectSearch(function, resultText))
+            {
+                context.Result = new(function, await AddUserProjectsAsync(context, resultText).ConfigureAwait(false));
+            }
             Timesheets.Remember(context.Arguments, resultText);
 
             UserSettingsChanged |= userSettingsFunctions.Contains(GetKey(function.PluginName, function.Name));
@@ -117,6 +142,66 @@ internal sealed class AgentToolInvocationFilter(
 
         // The preview is built by the bot from the captured arguments, so another model request is not needed
         context.Terminate = IsLastCall(context);
+    }
+
+    private static bool IsEmptyProjectSearch(KernelFunction function, string resultText)
+    {
+        if (string.Equals(function.Name, SearchProjectsFunctionName, StringComparison.OrdinalIgnoreCase) is false)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(resultText);
+
+            return document.RootElement.ValueKind is JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("projects", out var projects) &&
+                projects.ValueKind is JsonValueKind.Array && projects.GetArrayLength() is 0;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // Returns the empty search result with the projects of the user. They are requested once per turn;
+    // the search result is returned as it is if they cannot be requested without confirmation or the request fails
+    private async Task<string> AddUserProjectsAsync(AutoFunctionInvocationContext context, string searchResultText)
+    {
+        if (areUserProjectsAdded)
+        {
+            return searchResultText + "\n" + EmptySearchRepeatedNote;
+        }
+
+        var pluginName = context.Function.PluginName;
+
+        if (RequiresConfirmation(noConfirmationFunctions, pluginName, GetProjectsFunctionName) ||
+            context.Kernel.Plugins.TryGetFunction(pluginName, GetProjectsFunctionName, out var getProjects) is false)
+        {
+            return searchResultText;
+        }
+
+        try
+        {
+            var result = await getProjects.InvokeAsync(
+                context.Kernel, new() { [TopParameterName] = MaxTop }, context.CancellationToken).ConfigureAwait(false);
+
+            var projectsText = result.ToString();
+            if (string.IsNullOrWhiteSpace(projectsText))
+            {
+                return searchResultText;
+            }
+
+            entityCache.Remember(telegramUserId, projectsText);
+            areUserProjectsAdded = true;
+
+            return searchResultText + "\n" + EmptySearchNote + projectsText;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return searchResultText;
+        }
     }
 
     // Returns the arguments to invoke the function with if the model has passed none, otherwise changes the passed ones
