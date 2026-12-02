@@ -118,9 +118,10 @@ internal sealed class AgentSignInService(
             return new(null, AgentSignInFailure.Unknown);
         }
 
-        if (GetEntraObjectId(tokenSet.IdToken) is not Guid entraObjectId)
+        // Entra adds the object identifier to an ID token only for the profile scope, but always to an access token of a user
+        if ((GetEntraObjectId(tokenSet.IdToken) ?? GetEntraObjectId(tokenSet.AccessToken)) is not Guid entraObjectId)
         {
-            logger.LogError("The token endpoint has not returned an ID token with the object identifier of the user");
+            logger.LogError("Neither the ID token nor the access token contains the object identifier of the user");
             return new(null, AgentSignInFailure.Unknown);
         }
 
@@ -233,10 +234,10 @@ internal sealed class AgentSignInService(
         =>
         audience.TrimEnd('/') + "/.default";
 
-    // The ID token comes directly from the token endpoint over TLS, so its signature does not have to be validated
-    private static Guid? GetEntraObjectId(string? idToken)
+    // The tokens come directly from the token endpoint over TLS, so their signature does not have to be validated
+    private static Guid? GetEntraObjectId(string? token)
     {
-        var parts = idToken?.Split('.');
+        var parts = token?.Split('.');
         if (parts is not { Length: 3 })
         {
             return null;
