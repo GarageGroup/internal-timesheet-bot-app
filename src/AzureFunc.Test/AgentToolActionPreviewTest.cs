@@ -524,6 +524,267 @@ public static class AgentToolActionPreviewTest
         Assert.Contains("\n\n<b>2. Создать списание</b>\n", fallback);
     }
 
+    [Theory]
+    [InlineData("2026-12-01T10:00:00+03:00", "1 декабря 2026, вторник 10:00")]
+    [InlineData("2026-12-01T10:30", "1 декабря 2026, вторник 10:30")]
+    [InlineData("2026-12-01T07:00:00.000Z", "1 декабря 2026, вторник 07:00")]
+    public static void Build_DateTimeArgument_ExpectDateWithDayOfWeekAndTime(string value, string expected)
+    {
+        var (rich, _) = AgentToolActionPreview.Build(CreateAction("create_meeting", new AgentActionArgument("start", value)), Localizer, "ru");
+
+        Assert.Contains($"<td>{expected}</td>", rich);
+    }
+
+    [Theory]
+    [InlineData("\"text\"", "text")]
+    [InlineData("2.50", "2.5")]
+    [InlineData("true", "true")]
+    [InlineData("[\"anna@example.com\",\"petr@example.com\"]", "anna@example.com, petr@example.com")]
+    [InlineData("[]", "")]
+    [InlineData("[1,2]", "[1,2]")]
+    [InlineData("{\"id\":1}", "{\"id\":1}")]
+    public static void FormatArgumentValue_ExpectTextForUser(string json, string expected)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(expected, AgentToolInvocationFilter.FormatArgumentValue(document.RootElement));
+    }
+
+    [Fact]
+    public static void NormalizeArguments_TextValuesOfTypedParameters_ExpectJsonOfDeclaredTypes()
+    {
+        var parameters = new[]
+        {
+            Parameter("subject", """{"type":"string"}"""),
+            Parameter("attendees", """{"type":["array","null"],"items":{"type":"string"}}"""),
+            Parameter("isOnlineMeeting", """{"type":"boolean"}"""),
+            Parameter("top", """{"type":"integer"}"""),
+            Parameter("broken", """{"type":"array"}"""),
+            new Microsoft.SemanticKernel.KernelParameterMetadata("noSchema")
+        };
+
+        var arguments = new Microsoft.SemanticKernel.KernelArguments
+        {
+            ["subject"] = "[not a list]",
+            ["attendees"] = """["anna@example.com"]""",
+            ["isOnlineMeeting"] = "True",
+            ["top"] = "5",
+            ["broken"] = "not json",
+            ["noSchema"] = "[]"
+        };
+
+        AgentToolInvocationFilter.NormalizeArguments(parameters, arguments);
+
+        Assert.Equal("[not a list]", arguments["subject"]);
+        Assert.Equal("anna@example.com", Assert.IsType<System.Text.Json.JsonElement>(arguments["attendees"])[0].GetString());
+        Assert.True(Assert.IsType<System.Text.Json.JsonElement>(arguments["isOnlineMeeting"]).GetBoolean());
+        Assert.Equal(5, Assert.IsType<System.Text.Json.JsonElement>(arguments["top"]).GetInt32());
+        Assert.Equal("not json", arguments["broken"]);
+        Assert.Equal("[]", arguments["noSchema"]);
+
+        static Microsoft.SemanticKernel.KernelParameterMetadata Parameter(string name, string schema)
+            =>
+            new(name) { Schema = Microsoft.SemanticKernel.KernelJsonSchema.Parse(schema) };
+    }
+
+    [Fact]
+    public static void EntityCache_MeetingWithOpaqueId_ExpectNameByIdButShortIdsIgnored()
+    {
+        var cache = new AgentEntityCache();
+        var meetingId = "AAMkAGI2TG93AAA=" + new string('x', 120);
+
+        cache.Remember(
+            15,
+            $$"""{"meetings":[{"id":"{{meetingId}}","name":"2026-12-01 16:00 Тест","subject":"Тест"},{"id":"short","name":"Code"}]}""");
+
+        Assert.Equal("2026-12-01 16:00 Тест", cache.FindDisplay(15, meetingId));
+        Assert.Null(cache.FindDisplay(15, "short"));
+        Assert.Null(cache.FindDisplay(16, meetingId));
+    }
+
+    [Fact]
+    public static void Build_UpdateMeeting_ExpectMeetingNameWithDateScopeAndNewTime()
+    {
+        var localizer = new DictionaryLocalizer(
+            new()
+            {
+                ["PreviewHint"] = "Проверьте параметры.",
+                ["Title_update_meeting"] = "Изменить встречу",
+                ["Arg_meetingId"] = "Встреча",
+                ["Arg_scope"] = "Что меняем",
+                ["Arg_update_meeting_startTime"] = "Новое время начала",
+                ["Arg_update_meeting_addAttendees"] = "Пригласить",
+                ["Value_series"] = "Вся серия",
+                ["Value_me"] = "Я"
+            });
+
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                new AgentActionArgument("meetingId", "AAMk...", "2026-12-01 16:00 Тест создания"),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("startTime", "15:00"),
+                new AgentActionArgument("addAttendees", "me, anna@example.com")),
+            localizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Изменить встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Встреча</th><td>1 декабря 2026, вторник 16:00 Тест создания</td></tr>" +
+            "<tr><th align=\"left\">Что меняем</th><td>Вся серия</td></tr>" +
+            "<tr><th align=\"left\">Новое время начала</th><td>15:00</td></tr>" +
+            "<tr><th align=\"left\">Пригласить</th><td>Я, anna@example.com</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_MeetingWithProject_ExpectProjectRowWithIconAndHiddenNameAndEmptyAttendees()
+    {
+        var localizer = new DictionaryLocalizer(
+            new()
+            {
+                ["PreviewHint"] = "Проверьте параметры.",
+                ["Title_create_meeting"] = "Создать встречу",
+                ["Arg_create_meeting_subject"] = "Тема",
+                ["Arg_create_meeting_attendees"] = "Участники",
+                ["LabelFrom_create_meeting_projectId"] = "projectType",
+                ["Hidden_create_meeting_projectName"] = "true",
+                ["Value_Opportunity"] = "Сделка"
+            });
+
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Планирование"),
+                new AgentActionArgument("attendees", string.Empty),
+                new AgentActionArgument("projectId", "839bb7ea-6e1f-4ba0-a5fb-a63769a20e65", "AMBY. CRM"),
+                new AgentActionArgument("projectType", "Opportunity"),
+                new AgentActionArgument("projectName", "AMBY. CRM")),
+            localizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Создать встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Тема</th><td>Планирование</td></tr>" +
+            "<tr><th align=\"left\">&#129309; Сделка</th><td>AMBY. CRM</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
+    private static readonly DictionaryLocalizer MeetingLocalizer = new(
+        new()
+        {
+            ["PreviewHint"] = "Проверьте параметры.",
+            ["Title_create_meeting"] = "Создать встречу",
+            ["Arg_create_meeting_subject"] = "Тема",
+            ["Arg_create_meeting_date"] = "Дата",
+            ["Arg_create_meeting_seriesStart"] = "Начало серии",
+            ["Arg_create_meeting_time"] = "Время",
+            ["Arg_create_meeting_repeat"] = "Повторение",
+            ["Arg_create_meeting_repeatUntil"] = "Конец серии",
+            ["Arg_create_meeting_repeatCount"] = "Количество встреч",
+            ["Arg_create_meeting_isOnlineMeeting"] = "Ссылка Teams",
+            ["Value_weekly"] = "Каждую неделю",
+            ["Value_weekdays"] = "По будням",
+            ["RepeatEvery_weekly"] = "Раз в {0} нед.",
+            ["Value_monday"] = "понедельник",
+            ["Value_wednesday"] = "среда",
+            ["Value_friday"] = "пятница",
+            ["Value_true"] = "Да"
+        });
+
+    [Fact]
+    public static void Build_MeetingSeries_ExpectSeriesStartTimeRepeatWithDaysAndEnd()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Синк"),
+                new AgentActionArgument("start", "2026-11-30T12:00:00+03:00"),
+                new AgentActionArgument("end", "2026-11-30T12:30:00+03:00"),
+                new AgentActionArgument("isOnlineMeeting", "true"),
+                new AgentActionArgument("repeat", "weekly"),
+                new AgentActionArgument("repeatDays", "monday, wednesday, friday"),
+                new AgentActionArgument("repeatUntil", "2026-12-31")),
+            MeetingLocalizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Создать встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Тема</th><td>Синк</td></tr>" +
+            "<tr><th align=\"left\">Начало серии</th><td>30 ноября 2026, понедельник</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td>12:00–12:30</td></tr>" +
+            "<tr><th align=\"left\">Повторение</th><td>Каждую неделю: понедельник, среда, пятница</td></tr>" +
+            "<tr><th align=\"left\">Конец серии</th><td>31 декабря 2026, четверг</td></tr>" +
+            "<tr><th align=\"left\">Ссылка Teams</th><td>Да</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_MeetingSeriesEveryTwoWeeksWithCount_ExpectIntervalAndCount()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("start", "2026-12-01T10:00"),
+                new AgentActionArgument("end", "2026-12-01T11:00"),
+                new AgentActionArgument("repeat", "weekly"),
+                new AgentActionArgument("repeatInterval", "2"),
+                new AgentActionArgument("repeatCount", "5")),
+            MeetingLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Повторение</th><td>Раз в 2 нед.</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Количество встреч</th><td>5</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_SingleMeeting_ExpectDateAndTimeInsteadOfStartAndEnd()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Тест"),
+                new AgentActionArgument("start", "2026-12-02T16:00:00+03:00"),
+                new AgentActionArgument("end", "2026-12-02T17:00:00+03:00")),
+            MeetingLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Дата</th><td>2 декабря 2026, среда</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Время</th><td>16:00–17:00</td></tr>", rich);
+        Assert.DoesNotContain("Начало серии", rich);
+    }
+
+    [Fact]
+    public static void Build_MeetingArguments_ExpectLocalizedLabelsAndValues()
+    {
+        var localizer = new DictionaryLocalizer(
+            new()
+            {
+                ["PreviewHint"] = "Проверьте параметры.",
+                ["Title_create_meeting"] = "Создать встречу",
+                ["Arg_create_meeting_attendees"] = "Участники",
+                ["Arg_create_meeting_isOnlineMeeting"] = "Ссылка Teams",
+                ["Value_true"] = "Да"
+            });
+
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("attendees", "anna@example.com, petr@example.com"),
+                new AgentActionArgument("isOnlineMeeting", "true")),
+            localizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Создать встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Участники</th><td>anna@example.com, petr@example.com</td></tr>" +
+            "<tr><th align=\"left\">Ссылка Teams</th><td>Да</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
     private static AgentPendingAction CreateAction(string functionName, params AgentActionArgument[] arguments)
         =>
         new("id", new(15, 27), [new("Timesheet", functionName, "{}", arguments)], DateTimeOffset.MaxValue);

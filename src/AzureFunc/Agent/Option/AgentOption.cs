@@ -49,6 +49,8 @@ internal sealed record class AgentMessageOption(TimeZoneInfo TimeZone, int MaxTe
 internal sealed record class AgentStorageOption(string ConnectionString, string ConversationTableName)
 {
     public string ActionTableName { get; init; } = "TimesheetBotAgentAction";
+
+    public string UserRuleTableName { get; init; } = "TimesheetBotAgentUserRule";
 }
 
 internal enum AgentToolType
@@ -82,6 +84,10 @@ internal sealed record class AgentToolOption(string Name, AgentToolType Type, Ur
     // Operations the model may execute right away. Every other operation is executed only after the user
     // confirms it with a button, so an operation added to the API later is safe by default. '*' means all operations
     public string[] NoConfirmationOperations { get; init; } = [];
+
+    // An optional tool that cannot be loaded, for example because its server is down, is skipped:
+    // the agent works with the other tools. A required tool that cannot be loaded stops the answer
+    public bool IsOptional { get; init; }
 
     // Operations that change the user settings the bot keeps in memory, for example the language.
     // After such an operation the bot reads the user settings again

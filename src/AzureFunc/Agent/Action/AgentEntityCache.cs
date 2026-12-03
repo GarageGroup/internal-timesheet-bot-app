@@ -23,6 +23,9 @@ internal sealed partial class AgentEntityCache
 
     private const int MaxDepth = 6;
 
+    // Shorter ids, such as codes and numbers, are not ids of objects worth a name in the preview
+    private const int MinOpaqueIdLength = 32;
+
     // Fields that describe an object without a name, in the order they are shown
     private static readonly string[] SummaryFields = ["date", "projectName", "duration", "description"];
 
@@ -53,6 +56,11 @@ internal sealed partial class AgentEntityCache
             // The tool result is not JSON: there is nothing to remember
         }
     }
+
+    // Remembers an object that is not returned by a tool, such as a rule of the user kept by the bot
+    public void Remember(long telegramUserId, string id, AgentEntity entity)
+        =>
+        users.GetOrAdd(telegramUserId, static _ => new()).Set(Guid.TryParse(id, out var guid) ? guid.ToString("D") : id, entity);
 
     public string? FindDisplay(long telegramUserId, string id)
         =>
@@ -85,9 +93,19 @@ internal sealed partial class AgentEntityCache
         }
 
         if (element.TryGetProperty("id", out var idElement) && idElement.ValueKind is JsonValueKind.String &&
-            Guid.TryParse(idElement.GetString(), out var id) && BuildDisplay(element) is string display)
+            BuildDisplay(element) is string display)
         {
-            entities.Set(id.ToString("D"), new(display, BuildDetails(element)) { FinProject = FindFinProject(element) });
+            var text = idElement.GetString().OrEmpty();
+
+            // A Dataverse object has a GUID. A calendar meeting has a long opaque id and is remembered only with its name
+            if (Guid.TryParse(text, out var id))
+            {
+                entities.Set(id.ToString("D"), new(display, BuildDetails(element)) { FinProject = FindFinProject(element) });
+            }
+            else if (text.Length >= MinOpaqueIdLength && element.TryGetProperty("name", out _))
+            {
+                entities.Set(text, new(display));
+            }
         }
 
         foreach (var property in element.EnumerateObject())
@@ -223,7 +241,8 @@ internal sealed partial class AgentEntityCache
         {
             lock (values)
             {
-                return Guid.TryParse(id, out var guid) && values.TryGetValue(guid.ToString("D"), out var entity) ? entity : null;
+                var key = Guid.TryParse(id, out var guid) ? guid.ToString("D") : id;
+                return values.TryGetValue(key, out var entity) ? entity : null;
             }
         }
     }

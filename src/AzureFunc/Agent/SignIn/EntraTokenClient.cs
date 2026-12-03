@@ -7,11 +7,12 @@ using System.Threading.Tasks;
 
 namespace GarageGroup.Internal.Timesheet;
 
-// The application authenticates with a client assertion: a Managed Identity token that is registered as a federated credential
+// The application authenticates with a client assertion: a Managed Identity token that is registered as a federated credential.
+// For a local run it authenticates with a client secret instead
 internal sealed class EntraTokenClient(
     HttpClient httpClient,
     AgentSignInOption option,
-    Func<CancellationToken, ValueTask<string>> clientAssertionProvider)
+    Func<CancellationToken, ValueTask<string>>? clientAssertionProvider)
     : IEntraTokenClient
 {
     internal const string ClientAssertionScope = "api://AzureADTokenExchange/.default";
@@ -45,8 +46,20 @@ internal sealed class EntraTokenClient(
     private async ValueTask<EntraTokenSet> SendAsync(Dictionary<string, string> parameters, CancellationToken cancellationToken)
     {
         parameters["client_id"] = option.ClientId;
-        parameters["client_assertion_type"] = ClientAssertionType;
-        parameters["client_assertion"] = await clientAssertionProvider.Invoke(cancellationToken).ConfigureAwait(false);
+
+        if (string.IsNullOrEmpty(option.ClientSecret) is false)
+        {
+            parameters["client_secret"] = option.ClientSecret;
+        }
+        else if (clientAssertionProvider is not null)
+        {
+            parameters["client_assertion_type"] = ClientAssertionType;
+            parameters["client_assertion"] = await clientAssertionProvider.Invoke(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            throw new InvalidOperationException("Neither a client secret nor a client assertion provider is configured.");
+        }
 
         using var request = new HttpRequestMessage(
             HttpMethod.Post, $"https://login.microsoftonline.com/{Uri.EscapeDataString(option.TenantId)}/oauth2/v2.0/token")

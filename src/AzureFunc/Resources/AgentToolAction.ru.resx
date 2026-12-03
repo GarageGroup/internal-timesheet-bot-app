@@ -37,10 +37,77 @@
   <data name="Value_WeeklyNotification" xml:space="preserve"><value>Еженедельные</value></data>
   <data name="Value_ru" xml:space="preserve"><value>Русский</value></data>
   <data name="Value_en" xml:space="preserve"><value>Английский</value></data>
+  <data name="Value_true" xml:space="preserve"><value>Да</value></data>
+  <data name="Value_false" xml:space="preserve"><value>Нет</value></data>
+  <data name="Title_create_meeting" xml:space="preserve"><value>Создать встречу</value></data>
+  <data name="Arg_create_meeting_subject" xml:space="preserve"><value>Тема</value></data>
+  <data name="Arg_create_meeting_start" xml:space="preserve"><value>Начало</value></data>
+  <data name="Arg_create_meeting_end" xml:space="preserve"><value>Конец</value></data>
+  <data name="Arg_create_meeting_attendees" xml:space="preserve"><value>Участники</value></data>
+  <data name="Arg_create_meeting_description" xml:space="preserve"><value>Описание</value></data>
+  <data name="Arg_create_meeting_location" xml:space="preserve"><value>Место</value></data>
+  <data name="LabelFrom_create_meeting_projectId" xml:space="preserve"><value>projectType</value></data>
+  <data name="Hidden_create_meeting_projectName" xml:space="preserve"><value>true</value></data>
+  <data name="Arg_create_meeting_repeat" xml:space="preserve"><value>Повторение</value></data>
+  <data name="Arg_create_meeting_repeatDays" xml:space="preserve"><value>Дни</value></data>
+  <data name="Arg_create_meeting_repeatInterval" xml:space="preserve"><value>Каждые</value></data>
+  <data name="Arg_create_meeting_repeatUntil" xml:space="preserve"><value>Конец серии</value></data>
+  <data name="Arg_create_meeting_repeatCount" xml:space="preserve"><value>Количество встреч</value></data>
+  <data name="Value_daily" xml:space="preserve"><value>Каждый день</value></data>
+  <data name="Value_weekdays" xml:space="preserve"><value>По будням</value></data>
+  <data name="Value_weekly" xml:space="preserve"><value>Каждую неделю</value></data>
+  <data name="Value_monthly" xml:space="preserve"><value>Каждый месяц</value></data>
+  <data name="Value_monday" xml:space="preserve"><value>понедельник</value></data>
+  <data name="Value_tuesday" xml:space="preserve"><value>вторник</value></data>
+  <data name="Value_wednesday" xml:space="preserve"><value>среда</value></data>
+  <data name="Value_thursday" xml:space="preserve"><value>четверг</value></data>
+  <data name="Value_friday" xml:space="preserve"><value>пятница</value></data>
+  <data name="Value_saturday" xml:space="preserve"><value>суббота</value></data>
+  <data name="Value_sunday" xml:space="preserve"><value>воскресенье</value></data>
+  <data name="Arg_create_meeting_date" xml:space="preserve"><value>Дата</value></data>
+  <data name="Arg_create_meeting_seriesStart" xml:space="preserve"><value>Начало серии</value></data>
+  <data name="Arg_create_meeting_time" xml:space="preserve"><value>Время</value></data>
+  <data name="RepeatEvery_daily" xml:space="preserve"><value>Раз в {0} дн.</value></data>
+  <data name="RepeatEvery_weekly" xml:space="preserve"><value>Раз в {0} нед.</value></data>
+  <data name="RepeatEvery_monthly" xml:space="preserve"><value>Раз в {0} мес.</value></data>
+  <data name="Title_update_meeting" xml:space="preserve"><value>Изменить встречу</value></data>
+  <data name="Title_cancel_meeting" xml:space="preserve"><value>Отменить встречу</value></data>
+  <data name="Title_respond_meeting" xml:space="preserve"><value>Ответить на приглашение</value></data>
+  <data name="Arg_meetingId" xml:space="preserve"><value>Встреча</value></data>
+  <data name="Arg_scope" xml:space="preserve"><value>Что меняем</value></data>
+  <data name="Arg_comment" xml:space="preserve"><value>Сообщение</value></data>
+  <data name="Arg_response" xml:space="preserve"><value>Ответ</value></data>
+  <data name="Arg_update_meeting_subject" xml:space="preserve"><value>Новая тема</value></data>
+  <data name="Arg_update_meeting_start" xml:space="preserve"><value>Новое начало</value></data>
+  <data name="Arg_update_meeting_end" xml:space="preserve"><value>Новый конец</value></data>
+  <data name="Arg_update_meeting_startTime" xml:space="preserve"><value>Новое время начала</value></data>
+  <data name="Arg_update_meeting_endTime" xml:space="preserve"><value>Новое время конца</value></data>
+  <data name="Arg_update_meeting_description" xml:space="preserve"><value>Новое описание</value></data>
+  <data name="Arg_update_meeting_location" xml:space="preserve"><value>Новое место</value></data>
+  <data name="Arg_update_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
+  <data name="Arg_update_meeting_addAttendees" xml:space="preserve"><value>Пригласить</value></data>
+  <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Убрать</value></data>
+  <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Убрать проект</value></data>
+  <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Новые дни</value></data>
+  <data name="Arg_update_meeting_repeatUntil" xml:space="preserve"><value>Конец серии</value></data>
+  <data name="Arg_update_meeting_repeatCount" xml:space="preserve"><value>Количество встреч</value></data>
+  <data name="LabelFrom_update_meeting_projectId" xml:space="preserve"><value>projectType</value></data>
+  <data name="Hidden_update_meeting_projectName" xml:space="preserve"><value>true</value></data>
+  <data name="Value_occurrence" xml:space="preserve"><value>Только эта встреча</value></data>
+  <data name="Value_series" xml:space="preserve"><value>Вся серия</value></data>
+  <data name="Value_accept" xml:space="preserve"><value>Принять</value></data>
+  <data name="Value_decline" xml:space="preserve"><value>Отклонить</value></data>
+  <data name="Value_tentative" xml:space="preserve"><value>Под вопросом</value></data>
+  <data name="Value_me" xml:space="preserve"><value>Я</value></data>
+  <data name="Arg_create_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
   <data name="TimesheetTotal" xml:space="preserve"><value>Итого</value></data>
   <data name="TimesheetPeriodTotal" xml:space="preserve"><value>Итого за период</value></data>
   <data name="HoursUnit" xml:space="preserve"><value>ч</value></data>
   <data name="PreviewHintMany" xml:space="preserve"><value>Пока ничего не изменено. Проверьте действия и подтвердите их все одной кнопкой.</value></data>
   <data name="PreviewTitleMany" xml:space="preserve"><value>Подготовлено действий: {0}</value></data>
   <data name="PartiallySucceeded" xml:space="preserve"><value>⚠️ Выполнена только часть действий. Проверьте списания перед повторной попыткой.</value></data>
+  <data name="Title_save-user-rule" xml:space="preserve"><value>Запомнить правило</value></data>
+  <data name="Title_delete-user-rule" xml:space="preserve"><value>Удалить правило</value></data>
+  <data name="Arg_rule" xml:space="preserve"><value>Правило</value></data>
+  <data name="Arg_ruleId" xml:space="preserve"><value>Правило</value></data>
 </root>

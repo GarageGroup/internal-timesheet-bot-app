@@ -90,6 +90,11 @@ internal sealed class AgentToolInvocationFilter(
     {
         var function = context.Function;
 
+        if (context.Arguments is KernelArguments modelArguments)
+        {
+            NormalizeArguments(function.Metadata.Parameters, modelArguments);
+        }
+
         if (RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name) is false)
         {
             if (LimitTop(context) is KernelArguments limitedArguments)
@@ -258,14 +263,84 @@ internal sealed class AgentToolInvocationFilter(
         =>
         context.FunctionSequenceIndex >= context.FunctionCount - 1;
 
-    private AgentActionArgument CreateArgument(string name, JsonElement value)
+    // The connector passes every argument of the model as text: a list arrives as "[...]" and a flag as "True".
+    // An OpenAPI function converts the text by its specification itself, an MCP function does not.
+    // So a text value of a parameter that is not a string is turned into JSON of the type the parameter schema declares
+    internal static void NormalizeArguments(IReadOnlyList<KernelParameterMetadata> parameters, KernelArguments arguments)
     {
-        var text = value.ValueKind switch
+        foreach (var parameter in parameters)
+        {
+            if (arguments.TryGetValue(parameter.Name, out var value) is false || value is not string text)
+            {
+                continue;
+            }
+
+            if (NormalizeValue(GetSchemaType(parameter), text) is JsonElement normalized)
+            {
+                arguments[parameter.Name] = normalized;
+            }
+        }
+    }
+
+    private static JsonElement? NormalizeValue(string? schemaType, string text)
+    {
+        switch (schemaType)
+        {
+            case "boolean" when bool.TryParse(text.Trim(), out var flag):
+                return JsonSerializer.SerializeToElement(flag);
+
+            case "array" or "object" or "integer" or "number":
+                try
+                {
+                    using var document = JsonDocument.Parse(text);
+                    return document.RootElement.Clone();
+                }
+                catch (JsonException)
+                {
+                    // The text is passed as is: the tool reports the wrong value to the model
+                    return null;
+                }
+
+            default:
+                return null;
+        }
+    }
+
+    // The schema type is 'string' or ['string', 'null'] for an optional parameter
+    private static string? GetSchemaType(KernelParameterMetadata parameter)
+    {
+        if (parameter.Schema?.RootElement is not { ValueKind: JsonValueKind.Object } schema ||
+            schema.TryGetProperty("type", out var type) is false)
+        {
+            return null;
+        }
+
+        return type.ValueKind switch
+        {
+            JsonValueKind.String => type.GetString(),
+            JsonValueKind.Array => type.EnumerateArray()
+                .Where(static item => item.ValueKind is JsonValueKind.String)
+                .Select(static item => item.GetString())
+                .FirstOrDefault(static item => item is not "null"),
+            _ => null
+        };
+    }
+
+    internal static string FormatArgumentValue(JsonElement value)
+        =>
+        value.ValueKind switch
         {
             JsonValueKind.String => value.GetString().OrEmpty(),
             JsonValueKind.Number => value.GetDecimal().ToString("0.##", CultureInfo.InvariantCulture),
+            // A list of strings, such as the email addresses of meeting attendees, is shown as text, not as JSON
+            JsonValueKind.Array when value.EnumerateArray().All(static item => item.ValueKind is JsonValueKind.String)
+                => string.Join(", ", value.EnumerateArray().Select(static item => item.GetString())),
             _ => value.GetRawText()
         };
+
+    private AgentActionArgument CreateArgument(string name, JsonElement value)
+    {
+        var text = FormatArgumentValue(value);
 
         var entity = value.ValueKind is JsonValueKind.String ? entityCache.Find(telegramUserId, text) : null;
 

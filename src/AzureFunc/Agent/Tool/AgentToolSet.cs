@@ -9,6 +9,11 @@ internal sealed class AgentToolSet(IReadOnlyList<KernelPlugin> plugins, IReadOnl
 {
     public IReadOnlyList<KernelPlugin> Plugins { get; } = plugins;
 
+    // Returns the same tools with one more plugin. The resources are released by the returned set
+    public AgentToolSet With(KernelPlugin plugin)
+        =>
+        new([.. Plugins, plugin], resources);
+
     public async ValueTask DisposeAsync()
     {
         foreach (var resource in resources)

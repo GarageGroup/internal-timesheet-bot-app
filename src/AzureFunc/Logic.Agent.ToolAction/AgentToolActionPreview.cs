@@ -86,6 +86,11 @@ internal static partial class AgentToolActionPreview
 
     private static IReadOnlyList<PreviewRow> GetRows(AgentActionCall action, IStringLocalizer localizer, string locale)
     {
+        if (action.FunctionName is AgentMeetingPreview.FunctionName)
+        {
+            return BuildRows(action, AgentMeetingPreview.Transform(action.Arguments, localizer), localizer, locale);
+        }
+
         // An action with a single reference to an object, such as deleting a time entry, shows the fields of that object.
         // So the user sees the same table as when the object is created, not one line with everything in it
         if (action.Arguments is [{ Details.Length: > 0 } single])
@@ -182,7 +187,10 @@ internal static partial class AgentToolActionPreview
         var rows = new List<PreviewRow>();
         foreach (var argument in arguments)
         {
-            if (labelSources.Values.Contains(argument))
+            // An empty value, such as a meeting without attendees, and an argument hidden by a resource are not shown
+            if (labelSources.Values.Contains(argument) ||
+                string.IsNullOrWhiteSpace(argument.Display ?? argument.Value) ||
+                Find(localizer, $"{HiddenPrefix}{action.FunctionName}_{argument.Name}") is not null)
             {
                 continue;
             }
@@ -231,14 +239,26 @@ internal static partial class AgentToolActionPreview
             return hours.ToString("0.##", CultureInfo.InvariantCulture) + (unit is null ? string.Empty : "\u00A0" + unit);
         }
 
-        // A project type is shown with its icon: next to the name of the type or, in front of a project name, instead of it
+        // A project type is shown with its icon: next to the name of the type or, in front of a project name, instead of it.
+        // Every item of a list, such as the days of a meeting series, is translated on its own
         var value = string.IsNullOrWhiteSpace(argument.Display)
-            ? JoinIcon(AgentProjectTypeIcon.Find(argument.Value), Find(localizer, ValuePrefix + argument.Value) ?? argument.Value)
+            ? JoinIcon(
+                AgentProjectTypeIcon.Find(argument.Value),
+                Find(localizer, ValuePrefix + argument.Value)
+                    ?? string.Join(", ", argument.Value.Split(", ").Select(item => Find(localizer, ValuePrefix + item) ?? item)))
             : AgentEntityCache.ValueTokenRegex().Replace(
                 argument.Display,
                 match => AgentProjectTypeIcon.Find(match.Groups[1].Value)
                     ?? Find(localizer, ValuePrefix + match.Groups[1].Value)
                     ?? match.Groups[1].Value);
+
+        // A date and time, such as the start of a meeting, is shown as the date and the time of day the model passed.
+        // The offset is not shown: the model passes the time in the time zone of the user
+        value = IsoDateTimeRegex().Replace(
+            value,
+            match => DateOnly.TryParseExact(match.Groups["date"].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                ? AgentDateFormat.Format(date, locale) + " " + match.Groups["time"].Value
+                : match.Value);
 
         // Dates arrive in the API format, both as argument values and inside the names resolved from tool results
         return IsoDateRegex().Replace(
@@ -254,6 +274,11 @@ internal static partial class AgentToolActionPreview
 
     [GeneratedRegex(@"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)", RegexOptions.CultureInvariant)]
     private static partial Regex IsoDateRegex();
+
+    [GeneratedRegex(
+        @"(?<!\d)(?<date>\d{4}-\d{2}-\d{2})T(?<time>\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?(?![\d:])",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex IsoDateTimeRegex();
 
     private static string? Find(IStringLocalizer localizer, string name)
     {

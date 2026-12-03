@@ -30,6 +30,8 @@ internal sealed class AgentToolLoader : IAgentToolLoader
 
     private readonly ILoggerFactory loggerFactory;
 
+    private readonly ILogger logger;
+
     private readonly TimeProvider timeProvider;
 
     private readonly ConcurrentDictionary<string, CachedSpecification> specifications = new(StringComparer.Ordinal);
@@ -45,6 +47,7 @@ internal sealed class AgentToolLoader : IAgentToolLoader
         this.primaryHandler = primaryHandler;
         this.tokenProvider = tokenProvider;
         this.loggerFactory = loggerFactory;
+        logger = loggerFactory.CreateLogger<AgentToolLoader>();
         this.timeProvider = timeProvider ?? TimeProvider.System;
 
         httpClient = new(primaryHandler, disposeHandler: false)
@@ -62,17 +65,21 @@ internal sealed class AgentToolLoader : IAgentToolLoader
         {
             foreach (var tool in tools)
             {
-                // The token is resolved before the model is called so that a missing sign-in is reported to the user
-                // instead of being returned to the model as a tool failure
-                var accessToken = await GetAccessTokenAsync(tool, user, cancellationToken).ConfigureAwait(false);
-
-                var plugin = tool.Type switch
+                if (tool.IsOptional is false)
                 {
-                    AgentToolType.OpenApi => await LoadOpenApiPluginAsync(tool, accessToken, cancellationToken).ConfigureAwait(false),
-                    _ => await LoadMcpPluginAsync(tool, accessToken, resources, cancellationToken).ConfigureAwait(false)
-                };
+                    plugins.Add(await LoadPluginAsync(tool, user, resources, cancellationToken).ConfigureAwait(false));
+                    continue;
+                }
 
-                plugins.Add(plugin);
+                // An optional tool, such as the calendar, must not stop the agent: without it the other tools still work
+                try
+                {
+                    plugins.Add(await LoadPluginAsync(tool, user, resources, cancellationToken).ConfigureAwait(false));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || cancellationToken.IsCancellationRequested is false)
+                {
+                    logger.LogWarning(exception, "The optional agent tool {tool} is not available and is skipped", tool.Name);
+                }
             }
 
             return new(plugins, resources);
@@ -82,6 +89,20 @@ internal sealed class AgentToolLoader : IAgentToolLoader
             await new AgentToolSet([], resources).DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    private async Task<KernelPlugin> LoadPluginAsync(
+        AgentToolOption tool, AgentUserContext user, List<IAsyncDisposable> resources, CancellationToken cancellationToken)
+    {
+        // The token is resolved before the model is called so that a missing sign-in is reported to the user
+        // instead of being returned to the model as a tool failure
+        var accessToken = await GetAccessTokenAsync(tool, user, cancellationToken).ConfigureAwait(false);
+
+        return tool.Type switch
+        {
+            AgentToolType.OpenApi => await LoadOpenApiPluginAsync(tool, accessToken, cancellationToken).ConfigureAwait(false),
+            _ => await LoadMcpPluginAsync(tool, accessToken, resources, cancellationToken).ConfigureAwait(false)
+        };
     }
 
     private async ValueTask<string?> GetAccessTokenAsync(AgentToolOption tool, AgentUserContext user, CancellationToken cancellationToken)

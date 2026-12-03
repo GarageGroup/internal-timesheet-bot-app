@@ -40,24 +40,13 @@ partial class ApplicationHost
             return new(Service: null);
         }
 
-        if (string.IsNullOrEmpty(signIn.ManagedIdentityClientId))
-        {
-            throw new InvalidOperationException("Agent:SignIn:ManagedIdentityClientId or Agent:Foundry:ManagedIdentityClientId must be specified.");
-        }
-
-        var credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(signIn.ManagedIdentityClientId));
-
         var tokenClient = new EntraTokenClient(
             httpClient: new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
             {
                 Timeout = TimeSpan.FromSeconds(30)
             },
             option: signIn,
-            clientAssertionProvider: async cancellationToken =>
-            {
-                var assertion = await credential.GetTokenAsync(new([EntraTokenClient.ClientAssertionScope]), cancellationToken).ConfigureAwait(false);
-                return assertion.Token;
-            });
+            clientAssertionProvider: CreateClientAssertionProvider(signIn));
 
         var service = new AgentSignInService(
             option: signIn,
@@ -70,6 +59,29 @@ partial class ApplicationHost
             logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentSignInService>());
 
         return new(service);
+    }
+
+    // A local run authenticates the sign-in application with a client secret, so no Managed Identity is needed there
+    private static Func<CancellationToken, ValueTask<string>>? CreateClientAssertionProvider(AgentSignInOption signIn)
+    {
+        if (string.IsNullOrEmpty(signIn.ClientSecret) is false)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(signIn.ManagedIdentityClientId))
+        {
+            throw new InvalidOperationException(
+                "Agent:SignIn:ManagedIdentityClientId, Agent:Foundry:ManagedIdentityClientId or Agent:SignIn:ClientSecret must be specified.");
+        }
+
+        var credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(signIn.ManagedIdentityClientId));
+
+        return async cancellationToken =>
+        {
+            var assertion = await credential.GetTokenAsync(new([EntraTokenClient.ClientAssertionScope]), cancellationToken).ConfigureAwait(false);
+            return assertion.Token;
+        };
     }
 
     // The sign-in service is a singleton, while the Dataverse API is registered per scope
@@ -129,6 +141,9 @@ partial class ApplicationHost
 
         var foundryCredential = CreateFoundryCredential(option.Foundry);
 
+        var userRuleStore = new TableAgentUserRuleStore(
+            new TableClient(option.Storage.ConnectionString, option.Storage.UserRuleTableName));
+
         var chatService = new AgentChatService(
             kernelFactory: new FoundryAgentKernelFactory(option.Foundry, foundryCredential),
             toolLoader: toolLoader,
@@ -143,7 +158,8 @@ partial class ApplicationHost
                 UserSettingsFunctions = userSettingsFunctions
             },
             timeProvider: timeProvider,
-            logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentChatService>());
+            logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentChatService>(),
+            userRuleStore: userRuleStore);
 
 #pragma warning disable SKEXP0010
         var voiceTranscriber = option.Voice is null
@@ -156,7 +172,8 @@ partial class ApplicationHost
         return new(chatService)
         {
             SignIn = serviceProvider.GetRequiredService<AgentSignInRuntime>().Service,
-            Voice = voiceTranscriber
+            Voice = voiceTranscriber,
+            UserRules = userRuleStore
         };
     }
 

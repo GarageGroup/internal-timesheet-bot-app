@@ -75,6 +75,48 @@ public static class AgentSignInTest
         Assert.Null(form["client_secret"]);
     }
 
+    [Fact]
+    public static async Task TokenClient_ClientSecret_ExpectSecretInsteadOfAssertion()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json("""{"access_token":"access","refresh_token":"refresh","expires_in":3600}"""));
+
+        // Generated for every run: no secret, even a fake one, is kept in the repository
+        var clientSecret = Guid.NewGuid().ToString("N");
+
+        var assertionRequested = false;
+        var client = new EntraTokenClient(
+            new(handler),
+            Option with { ClientSecret = clientSecret },
+            _ =>
+            {
+                assertionRequested = true;
+                return new("assertion");
+            });
+
+        _ = await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken);
+
+        var form = HttpUtility.ParseQueryString(Assert.Single(handler.Requests).Body);
+        Assert.Equal(clientSecret, form["client_secret"]);
+        Assert.Null(form["client_assertion"]);
+        Assert.Null(form["client_assertion_type"]);
+        Assert.False(assertionRequested);
+    }
+
+    [Fact]
+    public static async Task TokenClient_NoSecretAndNoAssertion_ExpectInvalidOperationException()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json("""{"access_token":"access","expires_in":3600}"""));
+
+        var client = new EntraTokenClient(new(handler), Option, clientAssertionProvider: null);
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken));
+
+        Assert.Empty(handler.Requests);
+    }
+
     [Theory]
     [InlineData("invalid_grant", true)]
     [InlineData("interaction_required", true)]
@@ -222,13 +264,31 @@ public static class AgentSignInTest
 
     [Theory]
     [InlineData(null)]
+    [InlineData("header.e30.signature")]
+    public static async Task CompleteAsync_OnlyAccessTokenHasObjectId_ExpectUserIsBound(string? idToken)
+    {
+        var context = new SignInContext();
+        var state = await context.StartSignInAsync();
+
+        context.TokenClient.IdToken = idToken;
+        context.TokenClient.AccessToken = CreateToken($"{{\"oid\":\"{EntraObjectId}\"}}");
+
+        var actual = await context.Service.CompleteAsync(state, "auth-code", TestContext.Current.CancellationToken);
+
+        Assert.Equal(User, actual.Pending?.User);
+        Assert.Equal([new AgentUserBindingIn(EntraObjectId, User.TelegramUserId)], context.Binder.Calls);
+        _ = Assert.Single(context.Store.RefreshTokens);
+    }
+
+    [Theory]
+    [InlineData(null)]
     [InlineData("")]
     [InlineData("not a token")]
     [InlineData("header.!!!.signature")]
     [InlineData("header.bm90IGpzb24.signature")]
     [InlineData("header.e30.signature")]
     [InlineData("header.eyJvaWQiOiJub3QgYSBndWlkIn0.signature")]
-    public static async Task CompleteAsync_IdTokenHasNoObjectId_ExpectUnknownFailureAndUserIsNotBound(string? idToken)
+    public static async Task CompleteAsync_TokensHaveNoObjectId_ExpectUnknownFailureAndUserIsNotBound(string? idToken)
     {
         var context = new SignInContext();
         var state = await context.StartSignInAsync();
@@ -482,7 +542,7 @@ public static class AgentSignInTest
         _ = Assert.Single(context.Store.RefreshTokens);
     }
 
-    private static string CreateIdToken(string payloadJson)
+    private static string CreateToken(string payloadJson)
         =>
         "header." + Convert.ToBase64String(Encoding.UTF8.GetBytes(payloadJson)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".signature";
 
@@ -550,7 +610,10 @@ public static class AgentSignInTest
 
         internal EntraTokenException? Failure { get; set; }
 
-        internal string? IdToken { get; set; } = CreateIdToken($"{{\"oid\":\"{EntraObjectId}\"}}");
+        // The default is an opaque value 'access-N'
+        internal string? AccessToken { get; set; }
+
+        internal string? IdToken { get; set; } = CreateToken($"{{\"oid\":\"{EntraObjectId}\"}}");
 
         public ValueTask<EntraTokenSet> RedeemCodeAsync(string code, string codeVerifier, string scope, CancellationToken cancellationToken)
             =>
@@ -569,7 +632,7 @@ public static class AgentSignInTest
 
             Calls.Add(call);
             return new(
-                new EntraTokenSet($"access-{Calls.Count}", $"refresh-{Calls.Count}", TimeSpan.FromHours(1))
+                new EntraTokenSet(AccessToken ?? $"access-{Calls.Count}", $"refresh-{Calls.Count}", TimeSpan.FromHours(1))
                 {
                     IdToken = IdToken
                 });

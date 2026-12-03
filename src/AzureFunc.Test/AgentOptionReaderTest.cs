@@ -153,6 +153,27 @@ public static class AgentOptionReaderTest
         Assert.Equal(new Uri("https://apim.example/oauth2/callback"), actual.SignIn.RedirectUri);
         Assert.Equal(32, actual.SignIn.TokenEncryptionKey.Length);
         Assert.Equal("agent-identity", actual.SignIn.ManagedIdentityClientId);
+        Assert.Null(actual.SignIn.ClientSecret);
+    }
+
+    [Fact]
+    public static void Read_SignInClientSecretIsConfigured_ExpectClientSecret()
+    {
+        // Generated for every run: no secret, even a fake one, is kept in the repository
+        var clientSecret = Guid.NewGuid().ToString("N");
+
+        var actual = AgentOptionReader.Read(
+            BuildConfiguration(
+                new()
+                {
+                    ["Agent:SignIn:TenantId"] = "tenant",
+                    ["Agent:SignIn:ClientId"] = "client",
+                    ["Agent:SignIn:ClientSecret"] = clientSecret,
+                    ["Agent:SignIn:RedirectUri"] = "https://local.example/oauth2/callback",
+                    ["Agent:SignIn:TokenEncryptionKey"] = Convert.ToBase64String(new byte[32])
+                }));
+
+        Assert.Equal(clientSecret, actual.SignIn?.ClientSecret);
     }
 
     [Theory]

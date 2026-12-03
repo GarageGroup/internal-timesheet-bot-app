@@ -97,6 +97,25 @@ add_operations NoConfirmationOperations "${TIMESHEET_NO_CONFIRMATION_OPERATIONS:
 # After these operations the bot reads the user settings (the language) from Dataverse again.
 add_operations UserSettingsOperations "${TIMESHEET_USER_SETTINGS_OPERATIONS:-update-profile}"
 
+# The Outlook calendar MCP server is an optional second tool: an environment without CALENDAR_MCP_URL has no calendar.
+# The server takes the user token issued for the sign-in application itself and exchanges it for a Microsoft Graph token.
+if [[ -n "${CALENDAR_MCP_URL:-}" ]]; then
+  agent_settings+=(
+    'Agent__Tools__1__Name=Calendar'
+    'Agent__Tools__1__Type=Mcp'
+    "Agent__Tools__1__Url=$CALENDAR_MCP_URL"
+    "Agent__Tools__1__Audience=${CALENDAR_MCP_AUDIENCE:-api://$AGENT_SIGN_IN_CLIENT_ID}"
+    # When the calendar server is not available the bot keeps working without the calendar
+    'Agent__Tools__1__IsOptional=true'
+  )
+
+  # Reading the calendar and finding people run right away; creating, changing, cancelling and answering need the button
+  read -r -a calendar_operations <<< "${CALENDAR_NO_CONFIRMATION_OPERATIONS:-list_meetings find_people}"
+  for index in "${!calendar_operations[@]}"; do
+    agent_settings+=("Agent__Tools__1__NoConfirmationOperations__${index}=${calendar_operations[$index]}")
+  done
+fi
+
 # Operation lists are stored as indexed settings, so a shorter or removed list would leave stale entries behind.
 # Tool settings that are not part of the new configuration are deleted before the new ones are applied.
 existing_tool_settings="$(az functionapp config appsettings list \

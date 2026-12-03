@@ -17,4 +17,8 @@
   <data name="ImageDownloadError" xml:space="preserve"><value>Не удалось скачать картинку. Попробуйте ещё раз.</value></data>
   <data name="EditedMessageHint" xml:space="preserve"><value>Исправленные сообщения я не вижу. Отправьте исправленный текст новым сообщением.</value></data>
   <data name="UnsupportedMessageHint" xml:space="preserve"><value>Я понимаю текст, голосовые сообщения и картинки (например, скриншоты с комментарием в подписи). Отправьте запрос в одном из этих видов.</value></data>
+  <data name="UserRulesTitle" xml:space="preserve"><value>Ваши правила</value></data>
+  <data name="UserRulesHint" xml:space="preserve"><value>Чтобы добавить или удалить правило, просто напишите об этом в чат. Удалить все правила — команда /rules_clear</value></data>
+  <data name="UserRulesEmpty" xml:space="preserve"><value>У вас нет сохранённых правил. Чтобы добавить правило, напишите, что нужно запомнить, например: «Запомни: для встречи Weekly Sync списывай время на проект Internal с комментарием #Sync».</value></data>
+  <data name="UserRulesCleared" xml:space="preserve"><value>Все ваши правила удалены.</value></data>
 </root>

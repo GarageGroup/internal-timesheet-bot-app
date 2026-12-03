@@ -107,7 +107,8 @@ internal static partial class AgentOptionReader
         {
             // The identity that calls the chat model is used by default
             ManagedIdentityClientId = section["ManagedIdentityClientId"].OrNullIfWhiteSpace()
-                ?? configuration["Agent:Foundry:ManagedIdentityClientId"].OrNullIfWhiteSpace()
+                ?? configuration["Agent:Foundry:ManagedIdentityClientId"].OrNullIfWhiteSpace(),
+            ClientSecret = section["ClientSecret"].OrNullIfWhiteSpace()
         };
     }
 
@@ -198,6 +199,7 @@ internal static partial class AgentOptionReader
                     Audience = toolSection["Audience"].OrNullIfWhiteSpace(),
                     SubscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace(),
                     SpecificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace(),
+                    IsOptional = toolSection.GetValue("IsOptional", false),
                     AllowedOperations = toolSection.GetSection("AllowedOperations").Get<string[]>() ?? [],
                     ExcludedOperations = toolSection.GetSection("ExcludedOperations").Get<string[]>() ?? [],
                     NoConfirmationOperations = toolSection.GetSection("NoConfirmationOperations").Get<string[]>() ?? [],

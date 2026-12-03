@@ -617,6 +617,81 @@ public static class AgentActionFlowTest
         Assert.Contains("NOT executed. Error: " + expectedError, eventText);
     }
 
+    [Fact]
+    public static async Task SendAsync_ModelSavesUserRule_ExpectRuleIsSavedOnlyAfterConfirmationAndThenGetsIntoPrompt()
+    {
+        const string rule = "For the GG-Hyrding Exec Meeting log the time to Hyrding with the comment #ExecMeeting";
+
+        var context = new FlowContext(
+            ToolCall("Rules-save-user-rule", JsonSerializer.Serialize(new { rule })),
+            Text("Saved"));
+
+        var prepared = await context.Service.SendAsync(new(User, "remember it", "en"), TestContext.Current.CancellationToken);
+
+        var call = Assert.Single(prepared.Action!.Calls);
+        Assert.Equal("save-user-rule", call.FunctionName);
+        Assert.Equal([new("rule", rule)], call.Arguments);
+
+        Assert.Empty(context.Rules.Rules);
+        Assert.Contains("нет сохранённых правил", ReadSystemPrompt(context.Model.Requests[0].Body));
+
+        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action.Id, "en", TestContext.Current.CancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+
+        var (userId, saved) = Assert.Single(context.Rules.Rules);
+        Assert.Equal(User.TelegramUserId, userId);
+        Assert.Equal(rule, saved.Text);
+
+        // The saved rule goes after the system prompt
+        var prompt = ReadSystemPrompt(context.Model.Requests[^1].Body);
+        Assert.StartsWith("system prompt", prompt);
+        Assert.EndsWith($"- [{saved.Id}] {rule}", prompt);
+    }
+
+    [Fact]
+    public static async Task SendAsync_AnotherUserHasRules_ExpectTheyAreNotInPrompt()
+    {
+        var context = new FlowContext(Text("Hello"));
+        context.Rules.Rules.Add((User.TelegramUserId + 1, new("0123456789abcdef0123456789abcdef", "Rule of another user", default)));
+
+        _ = await context.Service.SendAsync(new(User, "hello", "en"), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("Rule of another user", ReadSystemPrompt(context.Model.Requests[0].Body));
+    }
+
+    [Fact]
+    public static async Task SendAsync_ModelDeletesUserRule_ExpectPreviewShowsStoredTextAndRuleIsDeletedAfterConfirmation()
+    {
+        const string ruleId = "0123456789abcdef0123456789abcdef";
+
+        var context = new FlowContext(
+            ToolCall("Rules-delete-user-rule", JsonSerializer.Serialize(new { ruleId })),
+            Text("Deleted"));
+
+        context.Rules.Rules.Add((User.TelegramUserId, new(ruleId, "Use #Exec for the Exec meeting", default)));
+
+        var prepared = await context.Service.SendAsync(new(User, "forget it", "en"), TestContext.Current.CancellationToken);
+
+        // The text of the rule comes from the storage, not from the model
+        Assert.Equal([new("ruleId", ruleId, "Use #Exec for the Exec meeting")], Assert.Single(prepared.Action!.Calls).Arguments);
+        _ = Assert.Single(context.Rules.Rules);
+
+        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action.Id, "en", TestContext.Current.CancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+        Assert.Empty(context.Rules.Rules);
+    }
+
+    private static string ReadSystemPrompt(string requestBody)
+    {
+        using var document = JsonDocument.Parse(requestBody);
+        var message = document.RootElement.GetProperty("messages")[0];
+
+        Assert.Equal("system", message.GetProperty("role").GetString());
+        return message.GetProperty("content").GetString()!;
+    }
+
     private static string ToolCall(string name, string arguments)
         =>
         ToolCalls((name, arguments));
@@ -718,8 +793,11 @@ public static class AgentActionFlowTest
                     UserSettingsFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Timesheet.update-profile" }
                 },
                 Time,
-                NullLogger.Instance);
+                NullLogger.Instance,
+                Rules);
         }
+
+        internal InMemoryAgentUserRuleStore Rules { get; } = new();
 
         internal FakeHttpMessageHandler Model { get; }
 
