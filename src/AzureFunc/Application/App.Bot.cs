@@ -35,6 +35,10 @@ partial class Application
         .With(
             "logout", UseAgentSignOutCommand())
         .With(
+            "rules_clear", UseAgentUserRulesClearCommand())
+        .With(
+            "rules", UseAgentUserRulesCommand())
+        .With(
             UseAgentToolActionCommand())
         .With(
             UseAgentMessageCommand())
@@ -80,6 +84,16 @@ partial class Application
     private static Dependency<IChatCommand<AgentUnsupportedMessageCommandIn, Unit>> UseAgentUnsupportedMessageCommand()
         =>
         Dependency.Of<IChatCommand<AgentUnsupportedMessageCommandIn, Unit>>(new AgentUnsupportedMessageCommand());
+
+    private static Dependency<IChatCommand<AgentUserRulesCommandIn, Unit>> UseAgentUserRulesCommand()
+        =>
+        Dependency.From<IChatCommand<AgentUserRulesCommandIn, Unit>>(
+            static serviceProvider => new AgentUserRulesCommand(serviceProvider.GetRequiredService<AgentChatFeature>()));
+
+    private static Dependency<IChatCommand<AgentUserRulesClearCommandIn, Unit>> UseAgentUserRulesClearCommand()
+        =>
+        Dependency.From<IChatCommand<AgentUserRulesClearCommandIn, Unit>>(
+            static serviceProvider => new AgentUserRulesClearCommand(serviceProvider.GetRequiredService<AgentChatFeature>()));
 
     private static Dependency<IChatCommand<AgentSignOutCommandIn, Unit>> UseAgentSignOutCommand()
         =>

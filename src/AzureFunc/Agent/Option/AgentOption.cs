@@ -49,6 +49,8 @@ internal sealed record class AgentMessageOption(TimeZoneInfo TimeZone, int MaxTe
 internal sealed record class AgentStorageOption(string ConnectionString, string ConversationTableName)
 {
     public string ActionTableName { get; init; } = "TimesheetBotAgentAction";
+
+    public string UserRuleTableName { get; init; } = "TimesheetBotAgentUserRule";
 }
 
 internal enum AgentToolType

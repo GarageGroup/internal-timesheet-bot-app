@@ -29,7 +29,8 @@ internal sealed class AgentChatService(
     AgentPromptProvider promptProvider,
     AgentChatServiceOption option,
     TimeProvider timeProvider,
-    ILogger logger)
+    ILogger logger,
+    IAgentUserRuleStore? userRuleStore = null)
     : IAgentChatService
 {
     private const int MaxToolResultLength = 4000;
@@ -43,7 +44,7 @@ internal sealed class AgentChatService(
                 AgentChatFailureCode.MessageTooLong, $"Message text must not exceed {option.Message.MaxTextLength} characters.");
         }
 
-        await using var toolSet = await toolLoader.LoadAsync(request.User, cancellationToken).ConfigureAwait(false);
+        await using var toolSet = await LoadToolsAsync(request.User, cancellationToken).ConfigureAwait(false);
 
         // The buttons of a confirmation card are removed by the answer to any message. So an action that the user
         // has not confirmed before sending another message is cancelled: it must not be executed later out of sight
@@ -73,7 +74,7 @@ internal sealed class AgentChatService(
         AgentUserContext user, string actionId, string locale, CancellationToken cancellationToken)
     {
         // The tools are loaded first: if the user has to sign in again, the action stays available
-        await using var toolSet = await toolLoader.LoadAsync(user, cancellationToken).ConfigureAwait(false);
+        await using var toolSet = await LoadToolsAsync(user, cancellationToken).ConfigureAwait(false);
 
         var action = await actionStore.TakeAsync(user.TelegramUserId, actionId, cancellationToken).ConfigureAwait(false);
         if (action is null || action.Calls.Length is 0 || action.ExpiresAt <= timeProvider.GetUtcNow())
@@ -141,6 +142,41 @@ internal sealed class AgentChatService(
         return new(AgentActionStatus.Cancelled, action);
     }
 
+    // The functions that change the rules of the user are tools like the others: they are confirmed with the same button
+    private async ValueTask<AgentToolSet> LoadToolsAsync(AgentUserContext user, CancellationToken cancellationToken)
+    {
+        var toolSet = await toolLoader.LoadAsync(user, cancellationToken).ConfigureAwait(false);
+
+        return userRuleStore is null
+            ? toolSet
+            : toolSet.With(AgentUserRulePlugin.Create(userRuleStore, user.TelegramUserId, timeProvider));
+    }
+
+    // The rules go after the system prompt and only into the prompt of their owner
+    private async ValueTask<string> BuildPromptAsync(AgentUserContext user, string locale, CancellationToken cancellationToken)
+    {
+        var prompt = await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false);
+        if (userRuleStore is null)
+        {
+            return prompt;
+        }
+
+        var rules = await userRuleStore.GetAsync(user.TelegramUserId, cancellationToken).ConfigureAwait(false);
+
+        foreach (var rule in rules)
+        {
+            // The confirmation of a deletion shows the text of the rule from the storage, not its identifier
+            entityCache.Remember(user.TelegramUserId, rule.Id, new(rule.Text));
+        }
+
+        if (rules.Count > 0)
+        {
+            logger.LogInformation("The agent prompt of the user {userId} has {count} user rules", user.TelegramUserId, rules.Count);
+        }
+
+        return prompt + AgentUserRulePrompt.Build(rules);
+    }
+
     internal const string ImageNotePrefix = "[The user has sent an image with this comment] ";
 
     internal const string ImageWithoutCommentText = "[The user has sent an image without a comment]";
@@ -160,7 +196,7 @@ internal sealed class AgentChatService(
             option.NoConfirmationFunctions, option.UserSettingsFunctions, entityCache, user.TelegramUserId, logger);
         kernel.AutoFunctionInvocationFilters.Add(filter);
 
-        var history = new ChatHistory(await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false));
+        var history = new ChatHistory(await BuildPromptAsync(user, locale, cancellationToken).ConfigureAwait(false));
         var storedMessages = await historyStore.GetAsync(
             user, option.Message.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
 
