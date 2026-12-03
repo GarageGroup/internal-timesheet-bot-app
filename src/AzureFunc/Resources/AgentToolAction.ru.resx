@@ -106,4 +106,8 @@
   <data name="PreviewHintMany" xml:space="preserve"><value>Пока ничего не изменено. Проверьте действия и подтвердите их все одной кнопкой.</value></data>
   <data name="PreviewTitleMany" xml:space="preserve"><value>Подготовлено действий: {0}</value></data>
   <data name="PartiallySucceeded" xml:space="preserve"><value>⚠️ Выполнена только часть действий. Проверьте списания перед повторной попыткой.</value></data>
+  <data name="Title_save-user-rule" xml:space="preserve"><value>Запомнить правило</value></data>
+  <data name="Title_delete-user-rule" xml:space="preserve"><value>Удалить правило</value></data>
+  <data name="Arg_rule" xml:space="preserve"><value>Правило</value></data>
+  <data name="Arg_ruleId" xml:space="preserve"><value>Правило</value></data>
 </root>

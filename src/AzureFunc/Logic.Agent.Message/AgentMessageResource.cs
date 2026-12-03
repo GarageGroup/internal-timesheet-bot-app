@@ -29,4 +29,12 @@ internal static class AgentMessageResource
     public const string EditedMessageHint = "EditedMessageHint";
 
     public const string UnsupportedMessageHint = "UnsupportedMessageHint";
+
+    public const string UserRulesTitle = "UserRulesTitle";
+
+    public const string UserRulesHint = "UserRulesHint";
+
+    public const string UserRulesEmpty = "UserRulesEmpty";
+
+    public const string UserRulesCleared = "UserRulesCleared";
 }

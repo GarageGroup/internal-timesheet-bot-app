@@ -57,6 +57,11 @@ internal sealed partial class AgentEntityCache
         }
     }
 
+    // Remembers an object that is not returned by a tool, such as a rule of the user kept by the bot
+    public void Remember(long telegramUserId, string id, AgentEntity entity)
+        =>
+        users.GetOrAdd(telegramUserId, static _ => new()).Set(Guid.TryParse(id, out var guid) ? guid.ToString("D") : id, entity);
+
     public string? FindDisplay(long telegramUserId, string id)
         =>
         Find(telegramUserId, id)?.Display;

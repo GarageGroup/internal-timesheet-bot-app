@@ -8,4 +8,7 @@ internal sealed record class AgentChatFeature(IAgentChatService Service)
 
     // Null when voice messages are not supported
     public IAgentVoiceTranscriber? Voice { get; init; }
+
+    // The rules the users have saved for themselves; the commands show and remove them without the model
+    public required IAgentUserRuleStore UserRules { get; init; }
 }

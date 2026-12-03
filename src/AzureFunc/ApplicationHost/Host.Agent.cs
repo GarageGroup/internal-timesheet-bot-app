@@ -141,6 +141,9 @@ partial class ApplicationHost
 
         var foundryCredential = CreateFoundryCredential(option.Foundry);
 
+        var userRuleStore = new TableAgentUserRuleStore(
+            new TableClient(option.Storage.ConnectionString, option.Storage.UserRuleTableName));
+
         var chatService = new AgentChatService(
             kernelFactory: new FoundryAgentKernelFactory(option.Foundry, foundryCredential),
             toolLoader: toolLoader,
@@ -155,7 +158,8 @@ partial class ApplicationHost
                 UserSettingsFunctions = userSettingsFunctions
             },
             timeProvider: timeProvider,
-            logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentChatService>());
+            logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentChatService>(),
+            userRuleStore: userRuleStore);
 
 #pragma warning disable SKEXP0010
         var voiceTranscriber = option.Voice is null
@@ -168,7 +172,8 @@ partial class ApplicationHost
         return new(chatService)
         {
             SignIn = serviceProvider.GetRequiredService<AgentSignInRuntime>().Service,
-            Voice = voiceTranscriber
+            Voice = voiceTranscriber,
+            UserRules = userRuleStore
         };
     }
 

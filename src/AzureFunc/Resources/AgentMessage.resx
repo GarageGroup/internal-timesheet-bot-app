@@ -17,4 +17,8 @@
   <data name="ImageDownloadError" xml:space="preserve"><value>Unable to download the image. Please try again.</value></data>
   <data name="EditedMessageHint" xml:space="preserve"><value>I do not see edited messages. Please send the corrected text as a new message.</value></data>
   <data name="UnsupportedMessageHint" xml:space="preserve"><value>I understand text, voice messages and images (for example, screenshots with a comment in the caption). Please send your request in one of these forms.</value></data>
+  <data name="UserRulesTitle" xml:space="preserve"><value>Your rules</value></data>
+  <data name="UserRulesHint" xml:space="preserve"><value>To add or delete a rule, just write about it in the chat. To delete all the rules, send /rules_clear</value></data>
+  <data name="UserRulesEmpty" xml:space="preserve"><value>You have no saved rules. To add one, write what I should remember, for example: “Remember: for the Weekly Sync meeting log the time to the Internal project with the comment #Sync”.</value></data>
+  <data name="UserRulesCleared" xml:space="preserve"><value>All your rules have been deleted.</value></data>
 </root>
