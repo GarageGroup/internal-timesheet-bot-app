@@ -21,6 +21,7 @@ public static class AgentRichHtmlTest
     [InlineData("""<a href="https://telemost.360.yandex.ru/j/12345678901234">Телемост</a>""")]
     [InlineData("""<a href="https://us02web.zoom.us/j/8765?pwd=AbC">Zoom</a>""")]
     [InlineData("""<a href="https://zoom.us/j/8765">Zoom</a>""")]
+    [InlineData("""<a href="https://x5group.ktalk.ru/abc123">Толк</a>""")]
     [InlineData("""<a href="https://join.skype.com/AbCdEf">Skype</a>""")]
     [InlineData("""<a href="https://meet.google.com/abc-defg-hij">Meet</a>""")]
     public static void Prepare_LinkToMeetingService_ExpectLink(string link)
@@ -34,6 +35,8 @@ public static class AgentRichHtmlTest
     [InlineData("""<a href="https://teams.microsoft.com.evil.example/x">x</a>""")]
     [InlineData("""<a href="https://evil.example/?u=https://teams.microsoft.com">x</a>""")]
     [InlineData("""<a href="https://notzoom.us/j/1">x</a>""")]
+    [InlineData("""<a href="https://notktalk.ru/abc">x</a>""")]
+    [InlineData("""<a href="https://x5group.ktalk.ru.evil.example/abc">x</a>""")]
     [InlineData("""<a href="https://zoom.us.evil.example/j/1">x</a>""")]
     [InlineData("""<a href="https://example.com">x</a>""")]
     [InlineData("""<a href="tg://resolve?domain=x">x</a>""")]

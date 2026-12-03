@@ -21,6 +21,8 @@ internal static partial class AgentRichHtml
         "outlook.office.com", "outlook.office365.com", "outlook.live.com",
         "telemost.yandex.ru", "telemost.360.yandex.ru", "telemost.yandex.com",
         "zoom.us", ".zoom.us",
+        // Kontur.Talk gives every company its own subdomain
+        ".ktalk.ru",
         "join.skype.com",
         "meet.google.com"
     ];
