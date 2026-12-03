@@ -152,7 +152,7 @@ partial class ApplicationHost
             actionStore: new TableAgentActionStore(
                 new TableClient(option.Storage.ConnectionString, option.Storage.ActionTableName)),
             entityCache: new AgentEntityCache(),
-            promptProvider: new(CreatePromptSource(option, serviceProvider, timeProvider), option.Message.TimeZone, timeProvider),
+            promptProvider: new(CreatePromptSource(option, serviceProvider, timeProvider), option.Message.TimeZone, timeProvider, new PackagedAgentRulesSource()),
             option: new(option.Message, noConfirmationFunctions, option.Message.ActionTtl)
             {
                 UserSettingsFunctions = userSettingsFunctions

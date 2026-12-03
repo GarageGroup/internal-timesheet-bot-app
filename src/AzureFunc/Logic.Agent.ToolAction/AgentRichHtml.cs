@@ -10,7 +10,20 @@ namespace GarageGroup.Internal.Timesheet;
 // An answer with block tags (tables, headings, lists) is sent as a rich message, a simple one as a regular HTML message
 internal static partial class AgentRichHtml
 {
-    private static readonly HashSet<string> InlineTags = new(StringComparer.OrdinalIgnoreCase) { "b", "i", "u", "s", "code" };
+    private static readonly HashSet<string> InlineTags = new(StringComparer.OrdinalIgnoreCase) { "b", "i", "u", "s", "code", "a" };
+
+    // A link may lead only to a known video call service or to Outlook: a link to join a meeting.
+    // Any other address, which the model may have copied from a message or a meeting text of another person,
+    // is shown as text, so the user sees where it leads. A host that starts with a dot allows its subdomains
+    private static readonly string[] LinkHosts =
+    [
+        "teams.microsoft.com", "teams.live.com",
+        "outlook.office.com", "outlook.office365.com", "outlook.live.com",
+        "telemost.yandex.ru", "telemost.360.yandex.ru", "telemost.yandex.com",
+        "zoom.us", ".zoom.us",
+        "join.skype.com",
+        "meet.google.com"
+    ];
 
     // Tags that are available only in rich messages
     private static readonly HashSet<string> BlockTags = new(StringComparer.OrdinalIgnoreCase)
@@ -179,6 +192,7 @@ internal static partial class AgentRichHtml
     {
         var tokens = new List<Token>();
         var currentIndex = 0;
+        var openLinks = 0;
 
         foreach (Match match in TagRegex().Matches(text))
         {
@@ -186,6 +200,17 @@ internal static partial class AgentRichHtml
             if (tag is null)
             {
                 continue;
+            }
+
+            // The end of a link that was not allowed stays text together with its start
+            if (tag.Name is "a")
+            {
+                if (tag.IsClosing && openLinks is 0)
+                {
+                    continue;
+                }
+
+                openLinks += tag.IsClosing ? -1 : 1;
             }
 
             AddText(tokens, text[currentIndex..match.Index]);
@@ -247,7 +272,8 @@ internal static partial class AgentRichHtml
             _ = builder.Append(' ').Append(attributeName);
             if (hasValue)
             {
-                _ = builder.Append("=\"").Append(value.ToLowerInvariant()).Append('"');
+                // An address keeps its case: paths and query strings are case-sensitive
+                _ = builder.Append("=\"").Append(attributeName is "href" ? value : value.ToLowerInvariant()).Append('"');
             }
         }
 
@@ -256,6 +282,18 @@ internal static partial class AgentRichHtml
 
     private static bool IsAllowedValueAttribute(string tag, string attribute, string value)
     {
+        if (tag is "a")
+        {
+            return attribute is "href" &&
+                Uri.TryCreate(WebUtility.HtmlDecode(value), UriKind.Absolute, out var uri) &&
+                uri.Scheme == Uri.UriSchemeHttps &&
+                Array.Exists(
+                    LinkHosts,
+                    host => host.StartsWith('.')
+                        ? uri.Host.EndsWith(host, StringComparison.OrdinalIgnoreCase)
+                        : string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (tag is not ("th" or "td"))
         {
             return false;

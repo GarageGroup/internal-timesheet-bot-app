@@ -33,7 +33,10 @@ internal static class AgentChatReplySender
             var meetingLabels = new AgentMeetingLabels(
                 Count: count => AgentMeetingHtml.SelectCountForm(
                     count, locale, localizer[MeetingCountOne], localizer[MeetingCountFew], localizer[MeetingCountMany]),
-                Cancelled: localizer[MeetingCancelled]);
+                Cancelled: localizer[MeetingCancelled])
+            {
+                MorePeople = localizer[MeetingMorePeople]
+            };
 
             // A long report of time entries or a long list of meetings comes as several messages
             foreach (var meetingMessage in AgentMeetingHtml.Expand(AgentChoiceHtml.Expand(reply.Text), meetingLabels, locale))

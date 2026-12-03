@@ -9,7 +9,11 @@ using System.Text.RegularExpressions;
 namespace GarageGroup.Internal.Timesheet;
 
 // Words of the meeting table in the language of the user. Count returns "3 встречи" or "3 meetings"
-internal sealed record class AgentMeetingLabels(Func<int, string> Count, string Cancelled);
+internal sealed record class AgentMeetingLabels(Func<int, string> Count, string Cancelled)
+{
+    // "и ещё {0}" or "and {0} more"
+    public string MorePeople { get; init; } = "+{0}";
+}
 
 // The model describes meetings as data in a <meetings> block, and this class turns the block into a table
 // that looks like the table of time entries:
@@ -30,6 +34,18 @@ internal static partial class AgentMeetingHtml
     private const string TableClose = "</table>";
 
     private const string RecurringMark = " 🔁";
+
+    private const string PeopleMark = "👥 ";
+
+    private const string PlaceMark = "📍 ";
+
+    // The second row of a meeting starts with an arrow, its next lines are indented by the same width
+    private const string DetailsMark = "↳ ";
+
+    private const string DetailsIndent = "  ";
+
+    // More people are counted instead of being named
+    internal const int MaxPeopleShown = 5;
 
     // Returns the answer with every block replaced by a table. A long list is returned as several messages
     internal static IReadOnlyList<string> Expand(string text, AgentMeetingLabels labels, string? locale)
@@ -78,101 +94,84 @@ internal static partial class AgentMeetingHtml
         var to = ReadDate(ToRegex().Match(attributes).Groups["value"].Value);
         var isPeriod = days.Count > 1 || (from is not null && to is not null);
 
-        var heading = isPeriod switch
+        // One day is one table under its date
+        if (isPeriod is false)
         {
-            false => Paragraph(AgentDateFormat.Format(days[0].Date, locale)),
-            _ when from is not null && to is not null => Paragraph(AgentDateFormat.FormatPeriod(from.Value, to.Value)),
-            _ => string.Empty
-        };
+            return [Paragraph(AgentDateFormat.Format(days[0].Date, locale)) + CreateTable(days[0].Meetings, labels)];
+        }
 
-        var tables = new List<string>();
-        var table = new StringBuilder(heading).Append(TableOpen);
+        // A period is a table for every day under the heading of the day, so a long week reads day by day
+        var messages = new List<string>();
+        var message = new StringBuilder(
+            from is not null && to is not null ? Paragraph(AgentDateFormat.FormatPeriod(from.Value, to.Value)) : string.Empty);
         var rowCount = 0;
 
         foreach (var day in days)
         {
-            var dayRow = isPeriod
-                ? $"<tr><th align=\"left\">{Encode(AgentDateFormat.FormatDay(day.Date, locale))}</th>" +
-                  $"<th align=\"right\">{Encode(labels.Count(day.Meetings.Count))}</th></tr>"
-                : null;
+            var part = "<p><b>" + Encode(AgentDateFormat.FormatDay(day.Date, locale)) + "</b> · " + Encode(labels.Count(day.Meetings.Count)) + "</p>" +
+                CreateTable(day.Meetings, labels);
+            var partRows = day.Meetings.Count * 2;
 
-            var isDayRowPending = dayRow is not null;
-
-            foreach (var meeting in day.Meetings)
+            if (rowCount > 0 && (rowCount + partRows > AgentTimesheetHtml.MaxRowsPerMessage || message.Length + part.Length > AgentTimesheetHtml.MaxLengthPerMessage))
             {
-                var row = CreateMeetingRow(meeting, labels, isTimeBold: isPeriod is false);
-                var length = row.Length + (isDayRowPending ? dayRow!.Length : 0) + TableClose.Length;
-
-                if (rowCount > 0 && (rowCount + 2 > AgentTimesheetHtml.MaxRowsPerMessage || table.Length + length > AgentTimesheetHtml.MaxLengthPerMessage))
-                {
-                    tables.Add(table.Append(TableClose).ToString());
-                    table = new StringBuilder(TableOpen);
-                    rowCount = 0;
-
-                    // The rest of the day goes to the next message, so the day heading is repeated there
-                    isDayRowPending = dayRow is not null;
-                }
-
-                if (isDayRowPending)
-                {
-                    _ = table.Append(dayRow);
-                    rowCount++;
-                    isDayRowPending = false;
-                }
-
-                _ = table.Append(row);
-                rowCount++;
+                messages.Add(message.ToString());
+                message.Clear();
+                rowCount = 0;
             }
+
+            _ = message.Append(part);
+            rowCount += partRows;
         }
 
-        tables.Add(table.Append(TableClose).ToString());
-        return tables;
+        messages.Add(message.ToString());
+        return messages;
     }
 
-    // The project with its icon or the title in bold, then the title under the project, the people and the place; the time on the right
-    internal static string CreateMeetingRow(AgentMeeting meeting, AgentMeetingLabels labels, bool isTimeBold)
-    {
-        var lines = new List<string>();
-        var recurring = meeting.IsRecurring ? RecurringMark : string.Empty;
+    private static string CreateTable(IEnumerable<AgentMeeting> meetings, AgentMeetingLabels labels)
+        =>
+        new StringBuilder(TableOpen).AppendJoin(string.Empty, meetings.Select(meeting => CreateMeetingRows(meeting, labels))).Append(TableClose).ToString();
 
+    // The first row is the time and the title; the second one spans both columns and has the project, the people and the place.
+    // It starts with an arrow, so it reads as part of the meeting above. A meeting without them has no second row
+    internal static string CreateMeetingRows(AgentMeeting meeting, AgentMeetingLabels labels)
+    {
+        var title = "<b>" + Encode(meeting.Subject) + "</b>" + (meeting.IsRecurring ? RecurringMark : string.Empty) +
+            (meeting.IsCancelled ? " <i>" + Encode(labels.Cancelled) + "</i>" : string.Empty);
+
+        var builder = new StringBuilder("<tr><td>").Append(Encode(meeting.Time)).Append("</td><td>").Append(title).Append("</td></tr>");
+
+        var details = new List<string>();
         if (meeting.Project.Length > 0)
         {
             var icon = AgentProjectTypeIcon.Find(meeting.ProjectType) is string found ? Encode(found) + " " : string.Empty;
-            lines.Add(icon + "<b>" + Encode(meeting.Project) + "</b>" + recurring);
-
-            if (meeting.Subject.Length > 0)
-            {
-                lines.Add(Encode(meeting.Subject));
-            }
-        }
-        else
-        {
-            lines.Add("<b>" + Encode(meeting.Subject) + "</b>" + recurring);
-        }
-
-        if (meeting.IsCancelled)
-        {
-            lines.Add("<i>" + Encode(labels.Cancelled) + "</i>");
+            details.Add(icon + Encode(meeting.Project));
         }
 
         if (meeting.People.Length > 0)
         {
-            lines.Add(Encode(meeting.People));
+            details.Add(PeopleMark + Encode(ShortenPeople(meeting.People, labels)));
         }
 
         if (meeting.Place.Length > 0)
         {
-            lines.Add("📍 " + Encode(meeting.Place));
+            details.Add(PlaceMark + Encode(meeting.Place));
         }
 
-        return new StringBuilder("<tr><td>")
-            .AppendJoin("<br>", lines)
-            .Append("</td><td align=\"right\">")
-            .Append(isTimeBold ? "<b>" : string.Empty)
-            .Append(Encode(meeting.Time))
-            .Append(isTimeBold ? "</b>" : string.Empty)
-            .Append("</td></tr>")
-            .ToString();
+        if (details.Count > 0)
+        {
+            _ = builder.Append("<tr><td colspan=\"2\">").Append(DetailsMark).AppendJoin("<br>" + DetailsIndent, details).Append("</td></tr>");
+        }
+
+        return builder.ToString();
+    }
+
+    // A meeting of the whole company would take a screen: the first names are shown and the rest are counted
+    internal static string ShortenPeople(string people, AgentMeetingLabels labels)
+    {
+        var names = people.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return names.Length <= MaxPeopleShown
+            ? string.Join(", ", names)
+            : string.Join(", ", names.Take(MaxPeopleShown)) + " " + string.Format(CultureInfo.CurrentCulture, labels.MorePeople, names.Length - MaxPeopleShown);
     }
 
     // Russian has three forms: 1 встреча, 2 встречи, 5 встреч, 21 встреча

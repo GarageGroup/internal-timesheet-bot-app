@@ -61,4 +61,7 @@ internal static class AgentToolActionResource
     public const string MeetingCountMany = "MeetingCountMany";
 
     public const string MeetingCancelled = "MeetingCancelled";
+
+    // The people of a meeting that are not named in the list: {0} is their number
+    public const string MeetingMorePeople = "MeetingMorePeople";
 }

@@ -6,10 +6,13 @@ public static class AgentMeetingHtmlTest
 {
     private static readonly AgentMeetingLabels Labels = new(
         Count: static count => AgentMeetingHtml.SelectCountForm(count, "ru", "{0} встреча", "{0} встречи", "{0} встреч"),
-        Cancelled: "отменена");
+        Cancelled: "отменена")
+    {
+        MorePeople = "и ещё {0}"
+    };
 
     [Fact]
-    public static void Expand_PeriodBlock_ExpectTableWithDayRowsProjectSubjectPeopleAndTime()
+    public static void Expand_PeriodBlock_ExpectTableForEveryDayWithTimeTitleAndSecondRowOfDetails()
     {
         const string Text =
             """
@@ -25,18 +28,21 @@ public static class AgentMeetingHtmlTest
         var actual = Assert.Single(AgentMeetingHtml.Expand(Text, Labels, "ru"));
 
         Assert.Equal(
-            "<p>30.11.2026 – 06.12.2026</p><table bordered compact>" +
-            "<tr><th align=\"left\">2 декабря, среда</th><th align=\"right\">2 встречи</th></tr>" +
-            "<tr><td><b>Code Review</b> 🔁<br>Pavel Moskovoy, Anna &amp; Co</td><td align=\"right\">14:30–15:00</td></tr>" +
-            "<tr><td>&#128193; <b>AMBY. Support</b><br>Test<br>Kristina Yakovleva<br>📍 Room 1</td><td align=\"right\">16:00–16:30</td></tr>" +
-            "<tr><th align=\"left\">4 декабря, пятница</th><th align=\"right\">1 встреча</th></tr>" +
-            "<tr><td><b>Sync</b><br><i>отменена</i></td><td align=\"right\">12:00–12:30</td></tr>" +
+            "<p>30.11.2026 – 06.12.2026</p>" +
+            "<p><b>2 декабря, среда</b> · 2 встречи</p><table bordered compact>" +
+            "<tr><td>14:30–15:00</td><td><b>Code Review</b> 🔁</td></tr>" +
+            "<tr><td colspan=\"2\">↳ 👥 Pavel Moskovoy, Anna &amp; Co</td></tr>" +
+            "<tr><td>16:00–16:30</td><td><b>Test</b></td></tr>" +
+            "<tr><td colspan=\"2\">↳ &#128193; AMBY. Support<br>  👥 Kristina Yakovleva<br>  📍 Room 1</td></tr>" +
+            "</table>" +
+            "<p><b>4 декабря, пятница</b> · 1 встреча</p><table bordered compact>" +
+            "<tr><td>12:00–12:30</td><td><b>Sync</b> <i>отменена</i></td></tr>" +
             "</table>",
             actual.Trim());
     }
 
     [Fact]
-    public static void Expand_OneDayBlock_ExpectDateHeadingAndBoldTimeWithoutDayRow()
+    public static void Expand_OneDayBlock_ExpectDateHeadingAndOneTable()
     {
         const string Text =
             """Вот встречи:<meetings><day date="2026-12-02"><meeting time="17:00–17:30"><subject>Test</subject></meeting></day></meetings>""";
@@ -45,9 +51,16 @@ public static class AgentMeetingHtmlTest
 
         Assert.Equal(
             "Вот встречи:<p>2 декабря 2026, среда</p><table bordered compact>" +
-            "<tr><td><b>Test</b></td><td align=\"right\"><b>17:00–17:30</b></td></tr></table>",
+            "<tr><td>17:00–17:30</td><td><b>Test</b></td></tr></table>",
             actual);
     }
+
+    [Theory]
+    [InlineData("A, B, C, D, E", "A, B, C, D, E")]
+    [InlineData("A, B, C, D, E, F, G", "A, B, C, D, E и ещё 2")]
+    public static void ShortenPeople_ExpectFirstFiveAndTheRestCounted(string people, string expected)
+        =>
+        Assert.Equal(expected, AgentMeetingHtml.ShortenPeople(people, Labels));
 
     [Fact]
     public static void Expand_TextWithoutBlock_ExpectTextAsItIs()

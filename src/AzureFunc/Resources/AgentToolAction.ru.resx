@@ -99,6 +99,8 @@
   <data name="Value_decline" xml:space="preserve"><value>Отклонить</value></data>
   <data name="Value_tentative" xml:space="preserve"><value>Под вопросом</value></data>
   <data name="Value_me" xml:space="preserve"><value>Я</value></data>
+  <data name="Arg_create_meeting_timesheetComment" xml:space="preserve"><value>Комментарий для списания</value></data>
+  <data name="Arg_update_meeting_timesheetComment" xml:space="preserve"><value>Новый комментарий для списания</value></data>
   <data name="Arg_create_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
   <data name="TimesheetTotal" xml:space="preserve"><value>Итого</value></data>
   <data name="TimesheetPeriodTotal" xml:space="preserve"><value>Итого за период</value></data>
@@ -106,6 +108,7 @@
   <data name="MeetingCountFew" xml:space="preserve"><value>{0} встречи</value></data>
   <data name="MeetingCountMany" xml:space="preserve"><value>{0} встреч</value></data>
   <data name="MeetingCancelled" xml:space="preserve"><value>отменена</value></data>
+  <data name="MeetingMorePeople" xml:space="preserve"><value>и ещё {0}</value></data>
   <data name="HoursUnit" xml:space="preserve"><value>ч</value></data>
   <data name="PreviewHintMany" xml:space="preserve"><value>Пока ничего не изменено. Проверьте действия и подтвердите их все одной кнопкой.</value></data>
   <data name="PreviewTitleMany" xml:space="preserve"><value>Подготовлено действий: {0}</value></data>

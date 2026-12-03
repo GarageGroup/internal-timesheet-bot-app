@@ -5,6 +5,48 @@ namespace GarageGroup.Internal.Timesheet.Test;
 public static class AgentRichHtmlTest
 {
     [Fact]
+    public static void Prepare_LinkToTeamsMeetingInTable_ExpectLinkWithAddressCaseKept()
+    {
+        var actual = AgentRichHtml.Prepare(
+            """<table bordered compact><tr><th align="left">Ссылка</th><td><a href="https://teams.microsoft.com/l/meetup-join/19%3aMeeting_AbC?context=x&amp;p=Q">Войти во встречу</a></td></tr></table>""");
+
+        Assert.True(actual.IsRich);
+        Assert.Contains("""<a href="https://teams.microsoft.com/l/meetup-join/19%3aMeeting_AbC?context=x&amp;p=Q">Войти во встречу</a>""", actual.Html);
+    }
+
+    [Theory]
+    [InlineData("""<a href="https://outlook.office365.com/owa/?itemid=AbC">Outlook</a>""")]
+    [InlineData("""<a href="https://teams.live.com/meet/123?p=Xy">Teams</a>""")]
+    [InlineData("""<a href="https://telemost.yandex.ru/j/12345678901234">Телемост</a>""")]
+    [InlineData("""<a href="https://telemost.360.yandex.ru/j/12345678901234">Телемост</a>""")]
+    [InlineData("""<a href="https://us02web.zoom.us/j/8765?pwd=AbC">Zoom</a>""")]
+    [InlineData("""<a href="https://zoom.us/j/8765">Zoom</a>""")]
+    [InlineData("""<a href="https://join.skype.com/AbCdEf">Skype</a>""")]
+    [InlineData("""<a href="https://meet.google.com/abc-defg-hij">Meet</a>""")]
+    public static void Prepare_LinkToMeetingService_ExpectLink(string link)
+        =>
+        Assert.Contains(link, AgentRichHtml.Prepare(link).Html);
+
+    // Only links to Outlook and video call services are links: an address the model could take from a message stays text
+    [Theory]
+    [InlineData("""<a href="javascript:alert(1)">x</a>""")]
+    [InlineData("""<a href="http://teams.microsoft.com/l/meetup-join/1">x</a>""")]
+    [InlineData("""<a href="https://teams.microsoft.com.evil.example/x">x</a>""")]
+    [InlineData("""<a href="https://evil.example/?u=https://teams.microsoft.com">x</a>""")]
+    [InlineData("""<a href="https://notzoom.us/j/1">x</a>""")]
+    [InlineData("""<a href="https://zoom.us.evil.example/j/1">x</a>""")]
+    [InlineData("""<a href="https://example.com">x</a>""")]
+    [InlineData("""<a href="tg://resolve?domain=x">x</a>""")]
+    [InlineData("""<a onclick="x" href="https://teams.microsoft.com/x">x</a>""")]
+    public static void Prepare_LinkNotToMeetingService_ExpectShownAsText(string link)
+    {
+        var actual = AgentRichHtml.Prepare(link);
+
+        Assert.DoesNotContain("<a ", actual.Html);
+        Assert.Contains("&lt;a ", actual.Html);
+    }
+
+    [Fact]
     public static void Prepare_TextWithInlineTagsOnly_ExpectRegularMessageWithLineBreaksKept()
     {
         var actual = AgentRichHtml.Prepare("<b>Итого</b>: 2 ч\nПроект <code>R&D</code> & <script>alert(1)</script>");
