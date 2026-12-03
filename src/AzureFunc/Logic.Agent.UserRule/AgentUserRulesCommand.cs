@@ -25,7 +25,14 @@ internal sealed class AgentUserRulesCommand(AgentChatFeature chatFeature) : ICha
 
         var rules = await chatFeature.UserRules.GetAsync(userId, cancellationToken).ConfigureAwait(false);
 
-        _ = await request.Context.Api.SendHtmlModeTextAsync(BuildHtml(rules, localizer), cancellationToken).ConfigureAwait(false);
+        // The text of a rule is written by the model, so Telegram must not request the pages of the links in it
+        _ = await request.Context.Api.SendMessageAsync(
+            new(BuildHtml(rules, localizer))
+            {
+                ParseMode = BotParseMode.Html,
+                DisableWebPagePreview = true
+            },
+            cancellationToken).ConfigureAwait(false);
         return request.Context.CreateCompleteResult<Unit>(default);
     }
 

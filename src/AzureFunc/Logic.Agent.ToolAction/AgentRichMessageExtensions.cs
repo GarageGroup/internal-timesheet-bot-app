@@ -42,6 +42,8 @@ internal static class AgentRichMessageExtensions
                 new(parts[index])
                 {
                     ParseMode = BotParseMode.Html,
+                    // The text comes from the model, so Telegram must not request the pages of the links in it
+                    DisableWebPagePreview = true,
                     ReplyMarkup = index == parts.Count - 1 ? replyMarkup : null
                 },
                 cancellationToken).ConfigureAwait(false);

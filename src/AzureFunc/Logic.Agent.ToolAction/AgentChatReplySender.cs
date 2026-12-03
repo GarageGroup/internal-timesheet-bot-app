@@ -98,6 +98,9 @@ internal static class AgentChatReplySender
             new(answer.Html)
             {
                 ParseMode = BotParseMode.Html,
+                // Telegram requests the page of a link to build its preview. A text from a meeting may talk the model
+                // into writing an address with the user data in it, so the data would leave without a click
+                DisableWebPagePreview = true,
                 ReplyMarkup = new BotReplyKeyboardRemove()
             },
             cancellationToken).ConfigureAwait(false);
