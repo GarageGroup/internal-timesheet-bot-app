@@ -109,8 +109,9 @@ internal sealed partial class AgentEntityCache
         }
 
         // The calendar gives the time zone of the user with the meetings: a meeting in another time zone is confirmed in the user's time
+        // The time zone a meeting was set in ('original') has no id and is not the user's
         if (GetText(element, "timeZone") is { Length: > 0 } userTimeZone &&
-            (element.TryGetProperty("meetings", out _) || element.TryGetProperty("utcOffset", out _)))
+            (element.TryGetProperty("meetings", out _) || element.TryGetProperty("utcOffset", out _) && element.TryGetProperty("id", out _)))
         {
             entities.Set(UserTimeZoneKey, new(userTimeZone));
         }

@@ -1100,6 +1100,19 @@ public static class AgentToolActionPreviewTest
         Assert.Equal(expected, AgentMeetingPreview.FormatZone(value));
 
     [Fact]
+    public static void EntityCache_MeetingSetInMoscowForUserInIsrael_ExpectUserTimeZoneNotTheMeetingOne()
+    {
+        var cache = new AgentEntityCache();
+        var meetingId = "AAMkAGI2TG93AAA=" + new string('m', 120);
+
+        cache.Remember(
+            15,
+            $$$"""{"id":"{{{meetingId}}}","name":"X5. Daily (2026-10-26 11:00)","subject":"X5. Daily","start":"2026-10-26T11:00:00+02:00","end":"2026-10-26T11:30:00+02:00","timeZone":"Asia/Jerusalem","utcOffset":"UTC+2","original":{"timeZone":"Europe/Moscow","utcOffset":"UTC+3","start":"2026-10-26T12:00:00+03:00","end":"2026-10-26T12:30:00+03:00"}}""");
+
+        Assert.Equal("Asia/Jerusalem", cache.FindUserTimeZone(15));
+    }
+
+    [Fact]
     public static void EntityCache_SeriesFromGetMeetingThenListMeetings_ExpectSeriesRuleKept()
     {
         var cache = new AgentEntityCache();
