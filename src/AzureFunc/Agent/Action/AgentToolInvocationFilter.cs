@@ -138,6 +138,8 @@ internal sealed class AgentToolInvocationFilter(
             .Where(static argument => argument.Value is not null)
             .ToDictionary(static argument => argument.Key, static argument => ToJsonElement(argument.Value!), StringComparer.Ordinal);
 
+        await LoadMeetingAsync(context, arguments).ConfigureAwait(false);
+
         capturedCalls.Add(
             new(
                 ToolName: function.PluginName.OrEmpty(),
@@ -192,6 +194,55 @@ internal sealed class AgentToolInvocationFilter(
 
     // Returns the empty search result with the projects of the user. They are requested once per turn;
     // the search result is returned as it is if they cannot be requested without confirmation or the request fails
+    // A change of a meeting shows its old values struck out: the end, the time zone it was set in and the rule of a series.
+    // The model may not have read the meeting in this conversation, or list_meetings gave it without these values,
+    // so the bot reads the meeting itself before the change is shown
+    internal const string GetMeetingFunctionName = "get_meeting";
+
+    internal const string MeetingIdName = "meetingId";
+
+    private static readonly string[] MeetingChangeFunctionNames = ["update_meeting", "cancel_meeting", "respond_meeting"];
+
+    private static readonly string[] GetMeetingArgumentNames = [MeetingIdName, "meetingStart", "meetingSubject"];
+
+    private readonly HashSet<string> loadedMeetingIds = new(StringComparer.Ordinal);
+
+    private async Task LoadMeetingAsync(AutoFunctionInvocationContext context, Dictionary<string, JsonElement> arguments)
+    {
+        var pluginName = context.Function.PluginName;
+
+        if (MeetingChangeFunctionNames.Contains(context.Function.Name, StringComparer.OrdinalIgnoreCase) is false ||
+            arguments.TryGetValue(MeetingIdName, out var meetingId) is false || meetingId.ValueKind is not JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(meetingId.GetString()) || loadedMeetingIds.Add(meetingId.GetString()!) is false ||
+            RequiresConfirmation(noConfirmationFunctions, pluginName, GetMeetingFunctionName) ||
+            context.Kernel.Plugins.TryGetFunction(pluginName, GetMeetingFunctionName, out var getMeeting) is false)
+        {
+            return;
+        }
+
+        try
+        {
+            // Only the arguments the function has are passed: an unknown argument may be rejected
+            var getArguments = new KernelArguments();
+            foreach (var name in GetMeetingArgumentNames)
+            {
+                if (arguments.TryGetValue(name, out var value) && value.ValueKind is JsonValueKind.String &&
+                    getMeeting.Metadata.Parameters.Any(parameter => parameter.Name == name))
+                {
+                    getArguments[name] = value.GetString();
+                }
+            }
+
+            var result = await getMeeting.InvokeAsync(context.Kernel, getArguments, context.CancellationToken).ConfigureAwait(false);
+            entityCache.Remember(telegramUserId, result.ToString());
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The change is shown with what the bot knows of the meeting
+            logger.LogWarning(exception, "Failed to get the meeting before its change is shown");
+        }
+    }
+
     private async Task<string> AddUserProjectsAsync(AutoFunctionInvocationContext context, string searchResultText)
     {
         if (areUserProjectsAdded)
