@@ -40,6 +40,7 @@
   <data name="Value_true" xml:space="preserve"><value>Yes</value></data>
   <data name="Value_false" xml:space="preserve"><value>No</value></data>
   <data name="Title_create_meeting" xml:space="preserve"><value>Create a meeting</value></data>
+  <data name="Title_create_meeting_series" xml:space="preserve"><value>Create a series of meetings</value></data>
   <data name="Arg_create_meeting_subject" xml:space="preserve"><value>Title</value></data>
   <data name="Arg_create_meeting_start" xml:space="preserve"><value>Start</value></data>
   <data name="Arg_create_meeting_end" xml:space="preserve"><value>End</value></data>
@@ -70,6 +71,7 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Every {0} days</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Every {0} weeks</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Every {0} months</value></data>
+  <data name="TimeInZone" xml:space="preserve"><value>{0} in {1}</value></data>
   <data name="WeekOfMonth_first" xml:space="preserve"><value>first</value></data>
   <data name="WeekOfMonth_second" xml:space="preserve"><value>second</value></data>
   <data name="WeekOfMonth_third" xml:space="preserve"><value>third</value></data>
@@ -78,7 +80,9 @@
   <data name="Arg_create_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Week of the month</value></data>
   <data name="Arg_update_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Week of the month</value></data>
   <data name="Title_update_meeting" xml:space="preserve"><value>Change a meeting</value></data>
+  <data name="Title_update_meeting_series" xml:space="preserve"><value>Change a series of meetings</value></data>
   <data name="Title_cancel_meeting" xml:space="preserve"><value>Cancel a meeting</value></data>
+  <data name="Title_cancel_meeting_series" xml:space="preserve"><value>Cancel a series of meetings</value></data>
   <data name="Title_respond_meeting" xml:space="preserve"><value>Answer an invitation</value></data>
   <data name="Arg_meetingId" xml:space="preserve"><value>Meeting</value></data>
   <data name="Arg_scope" xml:space="preserve"><value>Applies to</value></data>

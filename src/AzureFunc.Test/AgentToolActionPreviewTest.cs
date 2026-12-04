@@ -1026,8 +1026,64 @@ public static class AgentToolActionPreviewTest
             SeriesChangeLocalizer,
             "ru");
 
-        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>14:30–15:00 (UTC+3)</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>14:30–15:00 (14:30–15:00 по UTC+3)</td></tr>", rich);
         Assert.DoesNotContain("Europe/Moscow", rich);
+        Assert.StartsWith("<p><b>Изменить серию встреч</b></p>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesInMoscowByUserInIsrael_ExpectBothTimesInUserTimeAndMoscowTimeInBrackets()
+    {
+        var series = new AgentActionArgument("meetingId", "AAMk...", "X5. Daily (2026-12-04 11:00)")
+        {
+            Details =
+            [
+                new("subject", "X5. Daily"),
+                new("start", "2026-12-04T11:00:00+02:00"),
+                new("end", "2026-12-04T11:30:00+02:00")
+            ]
+        };
+
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                series,
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("startTime", "12:30"),
+                new AgentActionArgument("timeZone", "Europe/Moscow")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>11:00–11:30</s><br>11:30–12:00 (12:30–13:00 по UTC+3)</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_CreateMeetingInMoscowByUserInIsrael_ExpectUserTimeAndMoscowTimeInBrackets()
+    {
+        var localizer = new DictionaryLocalizer(
+            new()
+            {
+                ["Title_create_meeting"] = "Создать встречу",
+                ["Title_create_meeting_series"] = "Создать серию встреч",
+                ["Arg_create_meeting_time"] = "Время",
+                ["Arg_create_meeting_seriesStart"] = "Начало серии",
+                ["TimeInZone"] = "{0} по {1}"
+            });
+
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Sync"),
+                new AgentActionArgument("start", "2026-12-04T12:30"),
+                new AgentActionArgument("end", "2026-12-04T13:00"),
+                new AgentActionArgument("timeZone", "Europe/Moscow") { Details = [new("userTimeZone", "Asia/Jerusalem")] },
+                new AgentActionArgument("repeat", "weekly"),
+                new AgentActionArgument("repeatUntil", "2027-12-31")),
+            localizer,
+            "ru");
+
+        Assert.StartsWith("<p><b>Создать серию встреч</b></p>", rich);
+        Assert.Contains("<tr><th align=\"left\">Время</th><td>11:30–12:00 (12:30–13:00 по UTC+3)</td></tr>", rich);
     }
 
     [Theory]
@@ -1068,6 +1124,8 @@ public static class AgentToolActionPreviewTest
         {
             ["PreviewHint"] = "Проверьте параметры.",
             ["Title_update_meeting"] = "Изменить встречу",
+            ["Title_update_meeting_series"] = "Изменить серию встреч",
+            ["TimeInZone"] = "{0} по {1}",
             ["Arg_scope"] = "Что меняем",
             ["Arg_date"] = "Дата",
             ["Arg_update_meeting_subject"] = "Тема",
@@ -1119,7 +1177,7 @@ public static class AgentToolActionPreviewTest
             "ru");
 
         Assert.Equal(
-            "<p><b>Изменить встречу</b></p><table compact>" +
+            "<p><b>Изменить серию встреч</b></p><table compact>" +
             "<tr><th align=\"left\">Тема</th><td>Тестовая серия</td></tr>" +
             "<tr><th align=\"left\">Дата</th><td>4 декабря 2026, пятница</td></tr>" +
             "<tr><th align=\"left\">Время</th><td>13:30–14:00</td></tr>" +

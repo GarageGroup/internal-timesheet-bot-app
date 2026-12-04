@@ -40,6 +40,7 @@
   <data name="Value_true" xml:space="preserve"><value>Да</value></data>
   <data name="Value_false" xml:space="preserve"><value>Нет</value></data>
   <data name="Title_create_meeting" xml:space="preserve"><value>Создать встречу</value></data>
+  <data name="Title_create_meeting_series" xml:space="preserve"><value>Создать серию встреч</value></data>
   <data name="Arg_create_meeting_subject" xml:space="preserve"><value>Тема</value></data>
   <data name="Arg_create_meeting_start" xml:space="preserve"><value>Начало</value></data>
   <data name="Arg_create_meeting_end" xml:space="preserve"><value>Конец</value></data>
@@ -70,6 +71,7 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Раз в {0} дн.</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Раз в {0} нед.</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Раз в {0} мес.</value></data>
+  <data name="TimeInZone" xml:space="preserve"><value>{0} по {1}</value></data>
   <data name="WeekOfMonth_first_m" xml:space="preserve"><value>первый</value></data>
   <data name="WeekOfMonth_first_f" xml:space="preserve"><value>первая</value></data>
   <data name="WeekOfMonth_first_n" xml:space="preserve"><value>первое</value></data>
@@ -95,7 +97,9 @@
   <data name="Arg_create_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Неделя месяца</value></data>
   <data name="Arg_update_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Неделя месяца</value></data>
   <data name="Title_update_meeting" xml:space="preserve"><value>Изменить встречу</value></data>
+  <data name="Title_update_meeting_series" xml:space="preserve"><value>Изменить серию встреч</value></data>
   <data name="Title_cancel_meeting" xml:space="preserve"><value>Отменить встречу</value></data>
+  <data name="Title_cancel_meeting_series" xml:space="preserve"><value>Отменить серию встреч</value></data>
   <data name="Title_respond_meeting" xml:space="preserve"><value>Ответить на приглашение</value></data>
   <data name="Arg_meetingId" xml:space="preserve"><value>Встреча</value></data>
   <data name="Arg_scope" xml:space="preserve"><value>Что меняем</value></data>

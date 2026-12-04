@@ -46,8 +46,9 @@ internal static partial class AgentMeetingPreview
         var result = new List<AgentActionArgument>();
         result.AddRange(arguments.Where(static argument => argument.Name is "subject"));
 
-        result.Add(new(isSeries ? SeriesStartName : DateName, start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
-        result.Add(new(TimeName, FormatTime(start, end) + FormatZone(values.GetValueOrDefault(TimeZoneName), values.GetValueOrDefault("start"), start)));
+        var shown = InUserTime(start, end, arguments, values.GetValueOrDefault("start"), userOffset: null, localizer);
+        result.Add(new(isSeries ? SeriesStartName : DateName, shown.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        result.Add(new(TimeName, FormatTime(shown.Start, shown.End!.Value) + shown.Suffix));
 
         if (isSeries)
         {
@@ -165,7 +166,7 @@ internal static partial class AgentMeetingPreview
             }
         }
 
-        result.AddRange(TransformNewTime(arguments, hasOld, oldStart, oldEnd));
+        result.AddRange(TransformNewTime(arguments, hasOld, oldStart, oldEnd, FindOffset(oldValues.GetValueOrDefault("start")), localizer));
         result.AddRange(TransformNewRepeat(arguments, oldValues, localizer));
         return [.. result];
     }
@@ -245,7 +246,8 @@ internal static partial class AgentMeetingPreview
     }
 
     // The new date and time of the meeting. A new start without an end keeps the duration, as the calendar does
-    private static IEnumerable<AgentActionArgument> TransformNewTime(AgentActionArgument[] arguments, bool hasOld, DateTime oldStart, DateTime oldEnd)
+    private static IEnumerable<AgentActionArgument> TransformNewTime(
+        AgentActionArgument[] arguments, bool hasOld, DateTime oldStart, DateTime oldEnd, TimeSpan? userOffset, IStringLocalizer localizer)
     {
         var values = arguments.ToDictionary(static argument => argument.Name, static argument => argument.Value, StringComparer.Ordinal);
         var duration = hasOld ? oldEnd - oldStart : (TimeSpan?)null;
@@ -268,12 +270,13 @@ internal static partial class AgentMeetingPreview
                 return arguments.Where(static argument => argument.Name is "start" or "end");
             }
 
-            // A time in a time zone the user named is shown with that zone: the meeting is set in it, not in the user's zone
-            var zone = FormatZone(values.GetValueOrDefault(TimeZoneName), string.IsNullOrWhiteSpace(newStartText) ? newEndText : newStartText, start.Value);
+            // A time in a time zone the user named is shown in the user's time, the same as the old time, with the named time in brackets
+            var shown = InUserTime(
+                start.Value, end, arguments, string.IsNullOrWhiteSpace(newStartText) ? newEndText : newStartText, userOffset, localizer);
             return
             [
-                new(DateName, start.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                new(TimeName, (end is null ? start.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(start.Value, end.Value)) + zone)
+                new(DateName, shown.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                new(TimeName, (shown.End is null ? shown.Start.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(shown.Start, shown.End.Value)) + shown.Suffix)
             ];
         }
 
@@ -294,10 +297,67 @@ internal static partial class AgentMeetingPreview
             return arguments.Where(static argument => argument.Name is "startTime" or "endTime");
         }
 
-        var startOfDay = DateTime.MinValue + startTime.Value;
-        var seriesZone = FormatZone(values.GetValueOrDefault(TimeZoneName), null, hasOld ? oldStart : DateTime.Today);
-        return [new(TimeName, (endTime is null ? startOfDay.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(startOfDay, DateTime.MinValue + endTime.Value)) + seriesZone)];
+        // The time of day of a series is converted on the date of the meeting being changed
+        var day = hasOld ? oldStart.Date : DateTime.Today;
+        var seriesShown = InUserTime(day + startTime.Value, endTime is null ? null : day + endTime.Value, arguments, null, userOffset, localizer);
+        return [new(TimeName, (seriesShown.End is null ? seriesShown.Start.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(seriesShown.Start, seriesShown.End.Value)) + seriesShown.Suffix)];
     }
+
+    internal const string UserTimeZoneDetailName = "userTimeZone";
+
+    private readonly record struct ShownTime(DateTime Start, DateTime? End, string Suffix);
+
+    // A time in a time zone the user named: the time of the user with the named time in brackets,
+    // "11:30–12:00 (12:30–13:00 по UTC+3)". When the time zone of the user is not known, the named time with its zone
+    private static ShownTime InUserTime(
+        DateTime start, DateTime? end, AgentActionArgument[] arguments, string? rawStart, TimeSpan? userOffset, IStringLocalizer localizer)
+    {
+        var timeZone = Array.Find(arguments, static argument => argument.Name is TimeZoneName);
+        if (string.IsNullOrWhiteSpace(timeZone?.Value) ||
+            TimeZoneInfo.TryFindSystemTimeZoneById(timeZone.Value.Trim(), out var namedZone) is false)
+        {
+            return new(start, end, FormatZone(rawStart));
+        }
+
+        var zoneLabel = FormatZone(timeZone.Value, null, start);
+
+        DateTime startUtc;
+        try
+        {
+            startUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(start, DateTimeKind.Unspecified), namedZone);
+        }
+        catch (ArgumentException)
+        {
+            // A time the clocks skip in that zone
+            return new(start, end, zoneLabel);
+        }
+
+        var userZoneId = timeZone.Details?.FirstOrDefault(static detail => detail.Name is UserTimeZoneDetailName)?.Value;
+        var offset = TimeZoneInfo.TryFindSystemTimeZoneById(userZoneId ?? string.Empty, out var userZone) ? userZone.GetUtcOffset(startUtc) : userOffset;
+        if (offset is null)
+        {
+            return new(start, end, zoneLabel);
+        }
+
+        var userStart = startUtc + offset.Value;
+        var namedTime = end is null ? start.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(start, end.Value);
+        var format = Find(localizer, TimeInZoneName) ?? "{0} {1}";
+
+        return new(
+            userStart,
+            end is null ? null : userStart + (end.Value - start),
+            " (" + string.Format(CultureInfo.InvariantCulture, format, namedTime, zoneLabel.Trim().Trim('(', ')')) + ")");
+    }
+
+    // The offset of a time the calendar gave: the time zone of the user on that date
+    private static TimeSpan? FindOffset(string? value)
+        =>
+        string.IsNullOrWhiteSpace(value) || OffsetRegex().IsMatch(value.Trim()) is false ||
+        DateTimeOffset.TryParse(value.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) is false
+            ? null
+            : parsed.Offset;
+
+    private const string TimeInZoneName = "TimeInZone";
 
     private static string FormatTime(DateTime start, DateTime end)
         =>

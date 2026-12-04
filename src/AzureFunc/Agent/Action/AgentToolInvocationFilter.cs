@@ -354,6 +354,12 @@ internal sealed class AgentToolInvocationFilter(
             display = names.SequenceEqual(items) ? null : string.Join(", ", names);
         }
 
+        // The named time zone of a meeting carries the time zone of the user: the preview shows the time of the user
+        if (name is "timeZone" && entityCache.FindUserTimeZone(telegramUserId) is { Length: > 0 } userTimeZone)
+        {
+            return new(name, text) { Details = [new(AgentMeetingPreview.UserTimeZoneDetailName, userTimeZone)] };
+        }
+
         return new(name, text, display)
         {
             Details = entity?.Details,

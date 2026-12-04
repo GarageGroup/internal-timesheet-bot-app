@@ -108,6 +108,13 @@ internal sealed partial class AgentEntityCache
             return;
         }
 
+        // The calendar gives the time zone of the user with the meetings: a meeting in another time zone is confirmed in the user's time
+        if (GetText(element, "timeZone") is { Length: > 0 } userTimeZone &&
+            (element.TryGetProperty("meetings", out _) || element.TryGetProperty("utcOffset", out _)))
+        {
+            entities.Set(UserTimeZoneKey, new(userTimeZone));
+        }
+
         // A person found by the calendar is remembered by the address, so the preview shows the name instead of it
         if (GetText(element, "email") is { } email && email.Contains('@') && GetText(element, "name") is { Length: > 0 } personName)
         {
@@ -246,6 +253,13 @@ internal sealed partial class AgentEntityCache
     }
 
     internal const string SeriesRepeatName = "repeat";
+
+    // Not an id of any object: the time zone of the user's Outlook
+    internal const string UserTimeZoneKey = "\u0001timeZone";
+
+    public string? FindUserTimeZone(long telegramUserId)
+        =>
+        FindDisplay(telegramUserId, UserTimeZoneKey);
 
     // list_meetings has no rule of a series: the rule get_meeting gave for the same meeting is kept
     private static AgentActionArgument[]? KeepSeries(AgentActionArgument[]? details, AgentActionArgument[]? oldDetails)
