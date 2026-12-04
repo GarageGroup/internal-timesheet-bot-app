@@ -851,8 +851,7 @@ public static class AgentToolActionPreviewTest
             ["Arg_create_meeting_seriesStart"] = "Начало серии",
             ["Arg_create_meeting_time"] = "Время",
             ["Arg_create_meeting_repeat"] = "Повторение",
-            ["Arg_create_meeting_meetingTimeZone"] = "Пояс встречи",
-            ["Arg_create_meeting_myTime"] = "По моему времени",
+            ["Arg_create_meeting_myTime"] = "У меня",
             ["Arg_create_meeting_repeatUntil"] = "Конец серии",
             ["Arg_create_meeting_repeatCount"] = "Количество встреч",
             ["Arg_create_meeting_isOnlineMeeting"] = "Ссылка Teams",
@@ -1011,9 +1010,8 @@ public static class AgentToolActionPreviewTest
             MeetingLocalizer,
             "ru");
 
-        Assert.Contains("<tr><th align=\"left\">Время</th><td>13:30–14:00</td></tr>", rich);
-        Assert.Contains("<tr><th align=\"left\">Пояс встречи</th><td>Jerusalem, UTC+2</td></tr>", rich);
-        Assert.DoesNotContain("По моему времени", rich);
+        Assert.Contains("<tr><th align=\"left\">Время</th><td>13:30–14:00 (Jerusalem, UTC+2)</td></tr>", rich);
+        Assert.DoesNotContain("У меня", rich);
     }
 
     [Fact]
@@ -1030,7 +1028,7 @@ public static class AgentToolActionPreviewTest
             "ru");
 
         Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>14:30–15:00</td></tr>", rich);
-        Assert.DoesNotContain("Пояс встречи", rich);
+        Assert.DoesNotContain("У меня", rich);
         Assert.DoesNotContain("Europe/Moscow", rich);
         Assert.StartsWith("<p><b>Изменить серию встреч</b></p>", rich);
     }
@@ -1059,9 +1057,8 @@ public static class AgentToolActionPreviewTest
             "ru");
 
         Assert.Contains(
-            "<tr><th align=\"left\">Время</th><td><s>12:00–12:30</s><br>12:05–12:35</td></tr>" +
-            "<tr><th align=\"left\">Пояс встречи</th><td>Москва, UTC+3</td></tr>" +
-            "<tr><th align=\"left\">По моему времени</th><td><s>11:00–11:30</s><br>11:05–11:35</td></tr>",
+            "<tr><th align=\"left\">Время</th><td><s>12:00–12:30 (Москва, UTC+3)</s><br>12:05–12:35 (Москва, UTC+3)</td></tr>" +
+            "<tr><th align=\"left\">У меня</th><td><s>11:00–11:30</s><br>11:05–11:35</td></tr>",
             rich);
     }
 
@@ -1085,9 +1082,8 @@ public static class AgentToolActionPreviewTest
             "ru");
 
         Assert.Contains(
-            "<tr><th align=\"left\">Время</th><td><s>12:00–12:30</s><br>14:00–14:30</td></tr>" +
-            "<tr><th align=\"left\">Пояс встречи</th><td>Москва, UTC+3</td></tr>" +
-            "<tr><th align=\"left\">По моему времени</th><td><s>11:00–11:30</s><br>13:00–13:30</td></tr>",
+            "<tr><th align=\"left\">Время</th><td><s>12:00–12:30 (Москва, UTC+3)</s><br>14:00–14:30 (Москва, UTC+3)</td></tr>" +
+            "<tr><th align=\"left\">У меня</th><td><s>11:00–11:30</s><br>13:00–13:30</td></tr>",
             rich);
         Assert.DoesNotContain("originalTimeZone", rich);
     }
@@ -1102,8 +1098,7 @@ public static class AgentToolActionPreviewTest
                 ["Title_create_meeting_series"] = "Создать серию встреч",
                 ["Arg_create_meeting_time"] = "Время",
                 ["Arg_create_meeting_seriesStart"] = "Начало серии",
-                ["Arg_create_meeting_meetingTimeZone"] = "Пояс встречи",
-                ["Arg_create_meeting_myTime"] = "По моему времени",
+                ["Arg_create_meeting_myTime"] = "У меня",
                 ["TimeZone_Europe/Moscow"] = "Москва"
             });
 
@@ -1121,9 +1116,8 @@ public static class AgentToolActionPreviewTest
 
         Assert.StartsWith("<p><b>Создать серию встреч</b></p>", rich);
         Assert.Contains(
-            "<tr><th align=\"left\">Время</th><td>12:30–13:00</td></tr>" +
-            "<tr><th align=\"left\">Пояс встречи</th><td>Москва, UTC+3</td></tr>" +
-            "<tr><th align=\"left\">По моему времени</th><td>11:30–12:00</td></tr>",
+            "<tr><th align=\"left\">Время</th><td>12:30–13:00 (Москва, UTC+3)</td></tr>" +
+            "<tr><th align=\"left\">У меня</th><td>11:30–12:00</td></tr>",
             rich);
     }
 
@@ -1248,8 +1242,7 @@ public static class AgentToolActionPreviewTest
             ["PreviewHint"] = "Проверьте параметры.",
             ["Title_update_meeting"] = "Изменить встречу",
             ["Title_update_meeting_series"] = "Изменить серию встреч",
-            ["Arg_update_meeting_meetingTimeZone"] = "Пояс встречи",
-            ["Arg_update_meeting_myTime"] = "По моему времени",
+            ["Arg_update_meeting_myTime"] = "У меня",
             ["TimeZone_Europe/Moscow"] = "Москва",
             ["TimeInZone"] = "{0} по {1}",
             ["Arg_scope"] = "Что меняем",

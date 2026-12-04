@@ -100,10 +100,8 @@
   <data name="TimeZone_Asia/Bangkok" xml:space="preserve"><value>Bangkok</value></data>
   <data name="TimeZone_Etc/UTC" xml:space="preserve"><value>UTC</value></data>
   <data name="TimeZone_UTC" xml:space="preserve"><value>UTC</value></data>
-  <data name="Arg_create_meeting_meetingTimeZone" xml:space="preserve"><value>Meeting time zone</value></data>
-  <data name="Arg_create_meeting_myTime" xml:space="preserve"><value>My time</value></data>
-  <data name="Arg_update_meeting_meetingTimeZone" xml:space="preserve"><value>Meeting time zone</value></data>
-  <data name="Arg_update_meeting_myTime" xml:space="preserve"><value>My time</value></data>
+  <data name="Arg_create_meeting_myTime" xml:space="preserve"><value>Mine</value></data>
+  <data name="Arg_update_meeting_myTime" xml:space="preserve"><value>Mine</value></data>
   <data name="WeekOfMonth_first" xml:space="preserve"><value>first</value></data>
   <data name="WeekOfMonth_second" xml:space="preserve"><value>second</value></data>
   <data name="WeekOfMonth_third" xml:space="preserve"><value>third</value></data>

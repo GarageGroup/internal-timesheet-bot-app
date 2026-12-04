@@ -7,15 +7,13 @@ namespace GarageGroup.Internal.Timesheet;
 
 using static AgentToolActionResource;
 
-// A meeting in another time zone than the user's is shown by its own time, its time zone and the time of the user:
-// "Время 12:30–13:00", "Пояс встречи Москва, UTC+3", "По моему времени 11:30–12:00". The same rows in every card
+// A meeting in another time zone than the user's is shown by its own time with that zone and by the time of the user:
+// "Время 12:30–13:00 (Москва, UTC+3)", "У меня 11:30–12:00". The same rows in every card
 partial class AgentMeetingPreview
 {
     internal const string UserTimeZoneDetailName = "userTimeZone";
 
     internal const string OriginalTimeZoneDetailName = "originalTimeZone";
-
-    private const string MeetingTimeZoneName = "meetingTimeZone";
 
     private const string MyTimeName = "myTime";
 
@@ -52,7 +50,7 @@ partial class AgentMeetingPreview
         return new(zone, userZone, FindOffset(oldStart));
     }
 
-    // The date, the time in the time zone of the meeting, that time zone and the time of the user
+    // The date, the time in the time zone of the meeting with that zone and the time of the user
     private static IEnumerable<AgentActionArgument> BuildZoneRows(
         DateTime startUtc, DateTime? endUtc, MeetingZones zones, string? dateName, IStringLocalizer localizer)
     {
@@ -64,8 +62,7 @@ partial class AgentMeetingPreview
             yield return new(dateName, start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         }
 
-        yield return new(TimeName, FormatTimeOrStart(start, end));
-        yield return new(MeetingTimeZoneName, FormatZoneName(zones.Meeting, startUtc, localizer));
+        yield return new(TimeName, FormatTimeOrStart(start, end) + " (" + FormatZoneName(zones.Meeting, startUtc, localizer) + ")");
 
         if (zones.UserOffsetAt(startUtc) is TimeSpan offset)
         {
