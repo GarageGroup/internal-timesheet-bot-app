@@ -93,7 +93,7 @@ internal static partial class AgentToolActionPreview
 
         if (AgentMeetingPreview.IsChange(action.FunctionName))
         {
-            action = action with { Arguments = AgentMeetingPreview.TransformChange(action.FunctionName, action.Arguments) };
+            action = action with { Arguments = AgentMeetingPreview.TransformChange(action.FunctionName, action.Arguments, localizer) };
         }
 
         // An action with a single reference to an object, such as deleting a time entry, shows the fields of that object.
@@ -221,9 +221,20 @@ internal static partial class AgentToolActionPreview
         return rows;
     }
 
+    // A series of meetings has its own title: "Изменить серию встреч" instead of "Изменить встречу"
     internal static string GetTitle(AgentActionCall action, IStringLocalizer localizer)
         =>
+        (IsSeries(action) ? Find(localizer, TitlePrefix + action.FunctionName + "_series") : null) ??
         Find(localizer, TitlePrefix + action.FunctionName) ?? string.Format(CultureInfo.CurrentCulture, localizer[DefaultTitle], action.FunctionName);
+
+    private static bool IsSeries(AgentActionCall action)
+        =>
+        action.FunctionName switch
+        {
+            AgentMeetingPreview.FunctionName => Array.Exists(action.Arguments, static argument => argument.Name is "repeat" && string.IsNullOrWhiteSpace(argument.Value) is false),
+            "update_meeting" or "cancel_meeting" => Array.Exists(action.Arguments, static argument => argument.Name is "scope" && argument.Value.Trim().Equals("series", StringComparison.OrdinalIgnoreCase)),
+            _ => false
+        };
 
     private static string GetLabel(AgentActionCall action, AgentActionArgument argument, IStringLocalizer localizer)
         =>

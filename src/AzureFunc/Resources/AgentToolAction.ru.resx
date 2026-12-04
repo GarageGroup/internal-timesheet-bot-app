@@ -40,6 +40,7 @@
   <data name="Value_true" xml:space="preserve"><value>Да</value></data>
   <data name="Value_false" xml:space="preserve"><value>Нет</value></data>
   <data name="Title_create_meeting" xml:space="preserve"><value>Создать встречу</value></data>
+  <data name="Title_create_meeting_series" xml:space="preserve"><value>Создать серию встреч</value></data>
   <data name="Arg_create_meeting_subject" xml:space="preserve"><value>Тема</value></data>
   <data name="Arg_create_meeting_start" xml:space="preserve"><value>Начало</value></data>
   <data name="Arg_create_meeting_end" xml:space="preserve"><value>Конец</value></data>
@@ -70,8 +71,65 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Раз в {0} дн.</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Раз в {0} нед.</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Раз в {0} мес.</value></data>
+  <data name="TimeZone_Europe/Moscow" xml:space="preserve"><value>Москва</value></data>
+  <data name="TimeZone_Asia/Jerusalem" xml:space="preserve"><value>Израиль</value></data>
+  <data name="TimeZone_Europe/Kaliningrad" xml:space="preserve"><value>Калининград</value></data>
+  <data name="TimeZone_Europe/Samara" xml:space="preserve"><value>Самара</value></data>
+  <data name="TimeZone_Asia/Yekaterinburg" xml:space="preserve"><value>Екатеринбург</value></data>
+  <data name="TimeZone_Asia/Omsk" xml:space="preserve"><value>Омск</value></data>
+  <data name="TimeZone_Asia/Novosibirsk" xml:space="preserve"><value>Новосибирск</value></data>
+  <data name="TimeZone_Asia/Krasnoyarsk" xml:space="preserve"><value>Красноярск</value></data>
+  <data name="TimeZone_Asia/Irkutsk" xml:space="preserve"><value>Иркутск</value></data>
+  <data name="TimeZone_Asia/Vladivostok" xml:space="preserve"><value>Владивосток</value></data>
+  <data name="TimeZone_Europe/Minsk" xml:space="preserve"><value>Минск</value></data>
+  <data name="TimeZone_Europe/Kyiv" xml:space="preserve"><value>Киев</value></data>
+  <data name="TimeZone_Europe/Kiev" xml:space="preserve"><value>Киев</value></data>
+  <data name="TimeZone_Asia/Almaty" xml:space="preserve"><value>Алматы</value></data>
+  <data name="TimeZone_Asia/Tashkent" xml:space="preserve"><value>Ташкент</value></data>
+  <data name="TimeZone_Asia/Yerevan" xml:space="preserve"><value>Ереван</value></data>
+  <data name="TimeZone_Asia/Tbilisi" xml:space="preserve"><value>Тбилиси</value></data>
+  <data name="TimeZone_Asia/Baku" xml:space="preserve"><value>Баку</value></data>
+  <data name="TimeZone_Europe/Istanbul" xml:space="preserve"><value>Стамбул</value></data>
+  <data name="TimeZone_Asia/Dubai" xml:space="preserve"><value>Дубай</value></data>
+  <data name="TimeZone_Europe/London" xml:space="preserve"><value>Лондон</value></data>
+  <data name="TimeZone_Europe/Berlin" xml:space="preserve"><value>Берлин</value></data>
+  <data name="TimeZone_Europe/Paris" xml:space="preserve"><value>Париж</value></data>
+  <data name="TimeZone_America/New_York" xml:space="preserve"><value>Нью-Йорк</value></data>
+  <data name="TimeZone_America/Chicago" xml:space="preserve"><value>Чикаго</value></data>
+  <data name="TimeZone_America/Los_Angeles" xml:space="preserve"><value>Лос-Анджелес</value></data>
+  <data name="TimeZone_Asia/Bangkok" xml:space="preserve"><value>Бангкок</value></data>
+  <data name="TimeZone_Etc/UTC" xml:space="preserve"><value>UTC</value></data>
+  <data name="TimeZone_UTC" xml:space="preserve"><value>UTC</value></data>
+  <data name="Arg_create_meeting_myTime" xml:space="preserve"><value>У меня</value></data>
+  <data name="Arg_update_meeting_myTime" xml:space="preserve"><value>У меня</value></data>
+  <data name="WeekOfMonth_first_m" xml:space="preserve"><value>первый</value></data>
+  <data name="WeekOfMonth_first_f" xml:space="preserve"><value>первая</value></data>
+  <data name="WeekOfMonth_first_n" xml:space="preserve"><value>первое</value></data>
+  <data name="WeekOfMonth_second_m" xml:space="preserve"><value>второй</value></data>
+  <data name="WeekOfMonth_second_f" xml:space="preserve"><value>вторая</value></data>
+  <data name="WeekOfMonth_second_n" xml:space="preserve"><value>второе</value></data>
+  <data name="WeekOfMonth_third_m" xml:space="preserve"><value>третий</value></data>
+  <data name="WeekOfMonth_third_f" xml:space="preserve"><value>третья</value></data>
+  <data name="WeekOfMonth_third_n" xml:space="preserve"><value>третье</value></data>
+  <data name="WeekOfMonth_fourth_m" xml:space="preserve"><value>четвёртый</value></data>
+  <data name="WeekOfMonth_fourth_f" xml:space="preserve"><value>четвёртая</value></data>
+  <data name="WeekOfMonth_fourth_n" xml:space="preserve"><value>четвёртое</value></data>
+  <data name="WeekOfMonth_last_m" xml:space="preserve"><value>последний</value></data>
+  <data name="WeekOfMonth_last_f" xml:space="preserve"><value>последняя</value></data>
+  <data name="WeekOfMonth_last_n" xml:space="preserve"><value>последнее</value></data>
+  <data name="Gender_monday" xml:space="preserve"><value>m</value></data>
+  <data name="Gender_tuesday" xml:space="preserve"><value>m</value></data>
+  <data name="Gender_wednesday" xml:space="preserve"><value>f</value></data>
+  <data name="Gender_thursday" xml:space="preserve"><value>m</value></data>
+  <data name="Gender_friday" xml:space="preserve"><value>f</value></data>
+  <data name="Gender_saturday" xml:space="preserve"><value>f</value></data>
+  <data name="Gender_sunday" xml:space="preserve"><value>n</value></data>
+  <data name="Arg_create_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Неделя месяца</value></data>
+  <data name="Arg_update_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Неделя месяца</value></data>
   <data name="Title_update_meeting" xml:space="preserve"><value>Изменить встречу</value></data>
+  <data name="Title_update_meeting_series" xml:space="preserve"><value>Изменить серию встреч</value></data>
   <data name="Title_cancel_meeting" xml:space="preserve"><value>Отменить встречу</value></data>
+  <data name="Title_cancel_meeting_series" xml:space="preserve"><value>Отменить серию встреч</value></data>
   <data name="Title_respond_meeting" xml:space="preserve"><value>Ответить на приглашение</value></data>
   <data name="Arg_meetingId" xml:space="preserve"><value>Встреча</value></data>
   <data name="Arg_scope" xml:space="preserve"><value>Что меняем</value></data>
@@ -89,6 +147,10 @@
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Убрать</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Убрать проект</value></data>
   <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Дни</value></data>
+  <data name="Arg_create_meeting_timeZone" xml:space="preserve"><value>Часовой пояс</value></data>
+  <data name="Arg_update_meeting_timeZone" xml:space="preserve"><value>Часовой пояс</value></data>
+  <data name="Arg_update_meeting_repeat" xml:space="preserve"><value>Повторение</value></data>
+  <data name="Arg_update_meeting_repeatInterval" xml:space="preserve"><value>Интервал</value></data>
   <data name="Arg_update_meeting_repeatUntil" xml:space="preserve"><value>Конец серии</value></data>
   <data name="Arg_update_meeting_repeatCount" xml:space="preserve"><value>Количество встреч</value></data>
   <data name="LabelFrom_update_meeting_projectId" xml:space="preserve"><value>projectType</value></data>

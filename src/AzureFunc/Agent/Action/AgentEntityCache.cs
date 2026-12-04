@@ -108,6 +108,14 @@ internal sealed partial class AgentEntityCache
             return;
         }
 
+        // The calendar gives the time zone of the user with the meetings: a meeting in another time zone is confirmed in the user's time
+        // The time zone a meeting was set in ('original') has no id and is not the user's
+        if (GetText(element, "timeZone") is { Length: > 0 } userTimeZone &&
+            (element.TryGetProperty("meetings", out _) || element.TryGetProperty("utcOffset", out _) && element.TryGetProperty("id", out _)))
+        {
+            entities.Set(UserTimeZoneKey, new(userTimeZone));
+        }
+
         // A person found by the calendar is remembered by the address, so the preview shows the name instead of it
         if (GetText(element, "email") is { } email && email.Contains('@') && GetText(element, "name") is { Length: > 0 } personName)
         {
@@ -126,7 +134,7 @@ internal sealed partial class AgentEntityCache
             }
             else if (text.Length >= MinOpaqueIdLength && element.TryGetProperty("name", out _))
             {
-                entities.Set(text, new(display, BuildMeetingDetails(element)));
+                entities.Set(text, new(display, KeepSeries(BuildMeetingDetails(element), entities.Find(text)?.Details)));
             }
         }
 
@@ -211,6 +219,12 @@ internal sealed partial class AgentEntityCache
         AddDetail(details, "start", GetText(element, "start"));
         AddDetail(details, "end", GetText(element, "end"));
         AddDetail(details, "location", GetText(element, "location"));
+        AddDetail(details, "description", GetText(element, "description"));
+
+        if (element.TryGetProperty("isOnlineMeeting", out var isOnline) && isOnline.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            details.Add(new("isOnlineMeeting", isOnline.ValueKind is JsonValueKind.True ? "true" : "false"));
+        }
 
         if (element.TryGetProperty("project", out var project) && project.ValueKind is JsonValueKind.Object &&
             GetText(project, "id") is { Length: > 0 } projectId)
@@ -220,7 +234,57 @@ internal sealed partial class AgentEntityCache
         }
 
         AddDetail(details, "timesheetComment", GetText(element, "timesheetComment"));
+
+        // get_meeting gives the time zone the meeting was set in when it is not the user's
+        if (element.TryGetProperty("original", out var original) && original.ValueKind is JsonValueKind.Object)
+        {
+            AddDetail(details, AgentMeetingPreview.OriginalTimeZoneDetailName, GetText(original, "timeZone"));
+        }
+
+        // get_meeting gives the rule of a series: a change of the series shows its old rule struck out
+        if (element.TryGetProperty("series", out var series) && series.ValueKind is JsonValueKind.Object &&
+            GetText(series, "repeat") is { Length: > 0 } repeat)
+        {
+            AddDetail(details, SeriesRepeatName, repeat switch
+            {
+                "absoluteMonthly" or "relativeMonthly" => "monthly",
+                _ => repeat
+            });
+
+            if (series.TryGetProperty("daysOfWeek", out var days) && days.ValueKind is JsonValueKind.Array)
+            {
+                AddDetail(details, "repeatDays", string.Join(", ", days.EnumerateArray().Select(static day => day.GetString()?.ToLowerInvariant())));
+            }
+
+            AddDetail(details, "repeatInterval", GetText(series, "interval"));
+            AddDetail(details, "repeatWeekOfMonth", GetText(series, "weekOfMonth"));
+            AddDetail(details, "repeatUntil", GetText(series, "endDate"));
+            AddDetail(details, "repeatCount", GetText(series, "count"));
+        }
+
         return [.. details];
+    }
+
+    internal const string SeriesRepeatName = "repeat";
+
+    // Not an id of any object: the time zone of the user's Outlook
+    internal const string UserTimeZoneKey = "\u0001timeZone";
+
+    public string? FindUserTimeZone(long telegramUserId)
+        =>
+        FindDisplay(telegramUserId, UserTimeZoneKey);
+
+    // list_meetings has no rule of a series: the rule get_meeting gave for the same meeting is kept
+    private static AgentActionArgument[]? KeepSeries(AgentActionArgument[]? details, AgentActionArgument[]? oldDetails)
+    {
+        if (details is null || oldDetails is null ||
+            Array.Exists(details, static detail => detail.Name is SeriesRepeatName or AgentMeetingPreview.OriginalTimeZoneDetailName) ||
+            Array.Exists(oldDetails, static detail => detail.Name is SeriesRepeatName or AgentMeetingPreview.OriginalTimeZoneDetailName) is false)
+        {
+            return details;
+        }
+
+        return [.. details, .. oldDetails.Where(static detail => detail.Name is SeriesRepeatName or "repeatDays" or "repeatInterval" or "repeatWeekOfMonth" or "repeatUntil" or "repeatCount" or AgentMeetingPreview.OriginalTimeZoneDetailName)];
     }
 
     private static void AddDetail(List<AgentActionArgument> details, string name, string? value)
