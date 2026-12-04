@@ -126,7 +126,7 @@ internal sealed partial class AgentEntityCache
             }
             else if (text.Length >= MinOpaqueIdLength && element.TryGetProperty("name", out _))
             {
-                entities.Set(text, new(display, BuildMeetingDetails(element)));
+                entities.Set(text, new(display, KeepSeries(BuildMeetingDetails(element), entities.Find(text)?.Details)));
             }
         }
 
@@ -220,7 +220,44 @@ internal sealed partial class AgentEntityCache
         }
 
         AddDetail(details, "timesheetComment", GetText(element, "timesheetComment"));
+
+        // get_meeting gives the rule of a series: a change of the series shows its old rule struck out
+        if (element.TryGetProperty("series", out var series) && series.ValueKind is JsonValueKind.Object &&
+            GetText(series, "repeat") is { Length: > 0 } repeat)
+        {
+            AddDetail(details, SeriesRepeatName, repeat switch
+            {
+                "absoluteMonthly" or "relativeMonthly" => "monthly",
+                _ => repeat
+            });
+
+            if (series.TryGetProperty("daysOfWeek", out var days) && days.ValueKind is JsonValueKind.Array)
+            {
+                AddDetail(details, "repeatDays", string.Join(", ", days.EnumerateArray().Select(static day => day.GetString()?.ToLowerInvariant())));
+            }
+
+            AddDetail(details, "repeatInterval", GetText(series, "interval"));
+            AddDetail(details, "repeatWeekOfMonth", GetText(series, "weekOfMonth"));
+            AddDetail(details, "repeatUntil", GetText(series, "endDate"));
+            AddDetail(details, "repeatCount", GetText(series, "count"));
+        }
+
         return [.. details];
+    }
+
+    internal const string SeriesRepeatName = "repeat";
+
+    // list_meetings has no rule of a series: the rule get_meeting gave for the same meeting is kept
+    private static AgentActionArgument[]? KeepSeries(AgentActionArgument[]? details, AgentActionArgument[]? oldDetails)
+    {
+        if (details is null || oldDetails is null ||
+            Array.Exists(details, static detail => detail.Name is SeriesRepeatName) ||
+            Array.Exists(oldDetails, static detail => detail.Name is SeriesRepeatName) is false)
+        {
+            return details;
+        }
+
+        return [.. details, .. oldDetails.Where(static detail => detail.Name is SeriesRepeatName or "repeatDays" or "repeatInterval" or "repeatWeekOfMonth" or "repeatUntil" or "repeatCount")];
     }
 
     private static void AddDetail(List<AgentActionArgument> details, string name, string? value)

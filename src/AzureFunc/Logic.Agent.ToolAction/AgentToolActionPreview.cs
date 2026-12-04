@@ -93,7 +93,7 @@ internal static partial class AgentToolActionPreview
 
         if (AgentMeetingPreview.IsChange(action.FunctionName))
         {
-            action = action with { Arguments = AgentMeetingPreview.TransformChange(action.FunctionName, action.Arguments) };
+            action = action with { Arguments = AgentMeetingPreview.TransformChange(action.FunctionName, action.Arguments, localizer) };
         }
 
         // An action with a single reference to an object, such as deleting a time entry, shows the fields of that object.

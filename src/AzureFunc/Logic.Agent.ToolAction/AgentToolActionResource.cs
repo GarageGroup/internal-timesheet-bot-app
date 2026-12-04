@@ -17,6 +17,11 @@ internal static class AgentToolActionResource
     // '<prefix><repeat>' describes a meeting series repeated every N periods, {0} is N
     public const string RepeatIntervalPrefix = "RepeatEvery_";
 
+    public const string WeekOfMonthPrefix = "WeekOfMonth_";
+
+    // The grammatical gender of a day of the week: the week of the month agrees with it in Russian
+    public const string GenderPrefix = "Gender_";
+
     // '<prefix><function>_<argument>' hides an argument that repeats another one, such as the name of a project next to its identifier
     public const string HiddenPrefix = "Hidden_";
 

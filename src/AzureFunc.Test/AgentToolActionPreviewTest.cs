@@ -988,6 +988,40 @@ public static class AgentToolActionPreviewTest
         Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>15:00–15:30 (UTC+2)</td></tr>", rich);
     }
 
+    [Fact]
+    public static void Build_CreateSeriesInNamedTimeZone_ExpectTimeOfThatZoneWithItsOffset()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Series"),
+                new AgentActionArgument("start", "2026-12-04T13:30"),
+                new AgentActionArgument("end", "2026-12-04T14:00"),
+                new AgentActionArgument("timeZone", "Asia/Jerusalem")),
+            MeetingLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Время</th><td>13:30–14:00 (UTC+2)</td></tr>", rich);
+        Assert.DoesNotContain("Asia/Jerusalem", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesTimeInNamedTimeZone_ExpectNewTimeWithZone()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("startTime", "14:30"),
+                new AgentActionArgument("timeZone", "Europe/Moscow")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>14:30–15:00 (UTC+3)</td></tr>", rich);
+        Assert.DoesNotContain("Europe/Moscow", rich);
+    }
+
     [Theory]
     [InlineData("2026-12-04T15:00:00+03:00", " (UTC+3)")]
     [InlineData("2026-12-04T15:00+05:30", " (UTC+5:30)")]
@@ -1000,6 +1034,167 @@ public static class AgentToolActionPreviewTest
     public static void FormatZone_ExpectOffsetOfNamedTimeZoneOnly(string? value, string expected)
         =>
         Assert.Equal(expected, AgentMeetingPreview.FormatZone(value));
+
+    [Fact]
+    public static void EntityCache_SeriesFromGetMeetingThenListMeetings_ExpectSeriesRuleKept()
+    {
+        var cache = new AgentEntityCache();
+        var meetingId = "AAMkAGI2TG93AAA=" + new string('s', 120);
+
+        cache.Remember(
+            15,
+            $$$"""{"id":"{{{meetingId}}}","name":"Series (2026-12-04 13:30)","subject":"Series","start":"2026-12-04T13:30:00+03:00","end":"2026-12-04T14:00:00+03:00","series":{"repeat":"weekly","interval":1,"daysOfWeek":["Friday"],"startDate":"2026-12-04","endDate":"2027-12-31"}}""");
+        cache.Remember(
+            15,
+            $$"""{"meetings":[{"id":"{{meetingId}}","name":"Series (2026-12-04 13:30)","subject":"Series","start":"2026-12-04T13:30:00+03:00","end":"2026-12-04T14:00:00+03:00"}]}""");
+
+        var details = cache.Find(15, meetingId)?.Details ?? [];
+        Assert.Equal(
+            ["subject:Series", "start:2026-12-04T13:30:00+03:00", "end:2026-12-04T14:00:00+03:00",
+             "repeat:weekly", "repeatDays:friday", "repeatInterval:1", "repeatUntil:2027-12-31"],
+            details.Select(static detail => detail.Name + ":" + detail.Value));
+    }
+
+    private static readonly DictionaryLocalizer SeriesChangeLocalizer = new(
+        new()
+        {
+            ["PreviewHint"] = "Проверьте параметры.",
+            ["Title_update_meeting"] = "Изменить встречу",
+            ["Arg_scope"] = "Что меняем",
+            ["Arg_date"] = "Дата",
+            ["Arg_update_meeting_subject"] = "Тема",
+            ["Arg_update_meeting_time"] = "Время",
+            ["Arg_update_meeting_repeat"] = "Повторение",
+            ["Arg_update_meeting_repeatDays"] = "Дни",
+            ["Arg_update_meeting_repeatInterval"] = "Интервал",
+            ["Arg_update_meeting_repeatUntil"] = "Конец серии",
+            ["Arg_update_meeting_repeatCount"] = "Количество встреч",
+            ["Value_series"] = "Вся серия",
+            ["Value_weekly"] = "Каждую неделю",
+            ["Value_daily"] = "Каждый день",
+            ["Value_monthly"] = "Каждый месяц",
+            ["Value_thursday"] = "четверг",
+            ["WeekOfMonth_first_m"] = "первый",
+            ["WeekOfMonth_last_f"] = "последняя",
+            ["Gender_thursday"] = "m",
+            ["Gender_friday"] = "f",
+            ["RepeatEvery_weekly"] = "Раз в {0} нед.",
+            ["Value_friday"] = "пятница",
+            ["Value_monday"] = "понедельник"
+        });
+
+    private static AgentActionArgument KnownSeries(params AgentActionArgument[] series)
+        =>
+        new("meetingId", "AAMk...", "Тестовая серия (2026-12-04 13:30)")
+        {
+            Details =
+            [
+                new("subject", "Тестовая серия"),
+                new("start", "2026-12-04T13:30:00+03:00"),
+                new("end", "2026-12-04T14:00:00+03:00"),
+                .. series
+            ]
+        };
+
+    [Fact]
+    public static void Build_UpdateSeriesIntervalAndEnd_ExpectOldRuleAndEndStruckOut()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(new("repeat", "weekly"), new("repeatDays", "friday"), new("repeatInterval", "1")),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("repeatDays", "friday"),
+                new AgentActionArgument("repeatInterval", "2"),
+                new AgentActionArgument("repeatUntil", "2027-12-31")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Изменить встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Тема</th><td>Тестовая серия</td></tr>" +
+            "<tr><th align=\"left\">Дата</th><td>4 декабря 2026, пятница</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td>13:30–14:00</td></tr>" +
+            "<tr><th align=\"left\">Повторение</th><td><s>Каждую неделю: пятница</s><br>Раз в 2 нед.: пятница</td></tr>" +
+            "<tr><th align=\"left\">Что меняем</th><td>Вся серия</td></tr>" +
+            "<tr><th align=\"left\">Конец серии</th><td>31 декабря 2027, пятница</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesEndByCount_ExpectOldEndDateNotShown()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(new("repeat", "weekly"), new("repeatDays", "friday"), new("repeatUntil", "2027-12-31")),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("repeatDays", "monday")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Повторение</th><td><s>Каждую неделю: пятница</s><br>Каждую неделю: понедельник</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Конец серии</th><td>31 декабря 2027, пятница</td></tr>", rich);
+
+        var (byCount, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(new("repeat", "weekly"), new("repeatDays", "friday"), new("repeatUntil", "2027-12-31")),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("repeatCount", "10")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.DoesNotContain("Конец серии", byCount);
+        Assert.Contains("<tr><th align=\"left\">Количество встреч</th><td>10</td></tr>", byCount);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesRepeatType_ExpectOldRuleStruckOutAndNewType()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(new("repeat", "weekly"), new("repeatDays", "friday"), new("repeatInterval", "2")),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("repeat", "daily")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Повторение</th><td><s>Раз в 2 нед.: пятница</s><br>Каждый день</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesToFirstThursdayOfMonth_ExpectOldRuleStruckOutAndNewRule()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(new("repeat", "monthly"), new("repeatDays", "friday"), new("repeatInterval", "1"), new("repeatWeekOfMonth", "last")),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("repeatWeekOfMonth", "first"),
+                new AgentActionArgument("repeatDays", "thursday")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Повторение</th><td><s>Каждый месяц: последняя пятница</s><br>Каждый месяц: первый четверг</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesWithoutKnownRule_ExpectValuesWithLabels()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownSeries(),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("repeatInterval", "2")),
+            SeriesChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Интервал</th><td>2</td></tr>", rich);
+    }
 
     private static AgentPendingAction CreateAction(string functionName, params AgentActionArgument[] arguments)
         =>

@@ -24,7 +24,9 @@ internal static partial class AgentMeetingPreview
     private const string RepeatName = "repeat";
 
     private static readonly HashSet<string> MergedNames =
-        new(["start", "end", "repeat", "repeatDays", "repeatInterval", "repeatUntil", "repeatCount"], StringComparer.Ordinal);
+        new(["start", "end", TimeZoneName, "repeat", "repeatDays", "repeatInterval", "repeatWeekOfMonth", "repeatUntil", "repeatCount"], StringComparer.Ordinal);
+
+    private const string TimeZoneName = "timeZone";
 
     internal static AgentActionArgument[] Transform(AgentActionArgument[] arguments, IStringLocalizer localizer)
     {
@@ -45,7 +47,7 @@ internal static partial class AgentMeetingPreview
         result.AddRange(arguments.Where(static argument => argument.Name is "subject"));
 
         result.Add(new(isSeries ? SeriesStartName : DateName, start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
-        result.Add(new(TimeName, FormatTime(start, end) + FormatZone(values.GetValueOrDefault("start"))));
+        result.Add(new(TimeName, FormatTime(start, end) + FormatZone(values.GetValueOrDefault(TimeZoneName), values.GetValueOrDefault("start"), start)));
 
         if (isSeries)
         {
@@ -59,6 +61,39 @@ internal static partial class AgentMeetingPreview
 
     private const string MeetingIdName = "meetingId";
 
+    private static readonly HashSet<string> SeriesNames =
+        new([RepeatName, "repeatDays", "repeatInterval", "repeatWeekOfMonth", "repeatUntil", "repeatCount"], StringComparer.Ordinal);
+
+    // The old rule of a series, when get_meeting gave it: the rule as one row and its end.
+    // A new end by a date replaces an end by a number of meetings and back, so the other one is not shown
+    private static IEnumerable<AgentActionArgument> TransformOldRepeat(
+        AgentActionArgument[] details, AgentActionArgument[] arguments, IStringLocalizer localizer)
+    {
+        var values = details.ToDictionary(static detail => detail.Name, static detail => detail.Value, StringComparer.Ordinal);
+
+        var repeat = values.GetValueOrDefault(RepeatName)?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(repeat))
+        {
+            yield break;
+        }
+
+        yield return new(RepeatName, DescribeRepeat(repeat, values, localizer));
+
+        var hasNewUntil = Array.Exists(arguments, static argument => argument.Name is "repeatUntil");
+        var hasNewCount = Array.Exists(arguments, static argument => argument.Name is "repeatCount");
+
+        foreach (var detail in details.Where(static detail => detail.Name is "repeatUntil" or "repeatCount"))
+        {
+            if (detail.Name is "repeatUntil" && hasNewCount && hasNewUntil is false ||
+                detail.Name is "repeatCount" && hasNewUntil && hasNewCount is false)
+            {
+                continue;
+            }
+
+            yield return detail;
+        }
+    }
+
     private const string UpdateFunctionName = "update_meeting";
 
     internal static bool IsChange(string functionName)
@@ -68,7 +103,7 @@ internal static partial class AgentMeetingPreview
     // A change of a meeting is shown like a change of a time entry: the fields of the meeting with the old value of a changed one
     // struck out. The meeting and its new time are shown by the date and the time of day, the same rows the old meeting has.
     // The start and the title the server finds the meeting by are shown only when the meeting itself is not known
-    internal static AgentActionArgument[] TransformChange(string functionName, AgentActionArgument[] arguments)
+    internal static AgentActionArgument[] TransformChange(string functionName, AgentActionArgument[] arguments, IStringLocalizer localizer)
     {
         var meeting = Array.Find(arguments, static argument => argument.Name is MeetingIdName);
         var oldValues = (meeting?.Details ?? []).ToDictionary(static detail => detail.Name, static detail => detail.Value, StringComparer.Ordinal);
@@ -88,23 +123,65 @@ internal static partial class AgentMeetingPreview
 
             if (ReferenceEquals(argument, meeting) && meeting.Details is { Length: > 0 } details)
             {
-                result.Add(meeting with { Details = TransformDetails(functionName, details, hasOld, oldStart, oldEnd) });
+                result.Add(meeting with { Details = TransformDetails(functionName, details, arguments, hasOld, oldStart, oldEnd, localizer) });
                 continue;
             }
 
-            if (argument.Name is not ("start" or "end" or "startTime" or "endTime"))
+            if (argument.Name is not ("start" or "end" or "startTime" or "endTime" or TimeZoneName or RepeatName or "repeatDays" or "repeatInterval" or "repeatWeekOfMonth"))
             {
                 result.Add(argument);
             }
         }
 
         result.AddRange(TransformNewTime(arguments, hasOld, oldStart, oldEnd));
+        result.AddRange(TransformNewRepeat(arguments, oldValues, localizer));
         return [.. result];
+    }
+
+    // New days or interval of a series are shown as its whole new rule, the same row as the old rule.
+    // Without the old rule the type of the series is not known, and the values are shown as they are
+    private static IEnumerable<AgentActionArgument> TransformNewRepeat(
+        AgentActionArgument[] arguments, Dictionary<string, string> oldValues, IStringLocalizer localizer)
+    {
+        var changes = arguments.Where(static argument => argument.Name is RepeatName or "repeatDays" or "repeatInterval" or "repeatWeekOfMonth").ToArray();
+        if (changes.Length is 0)
+        {
+            return [];
+        }
+
+        var newRepeat = Array.Find(changes, static change => change.Name is RepeatName)?.Value.Trim().ToLowerInvariant();
+
+        // A week of the month alone makes a monthly series on a day of the week, as the calendar does
+        if (string.IsNullOrEmpty(newRepeat) && Array.Exists(changes, static change => change.Name is "repeatWeekOfMonth"))
+        {
+            newRepeat = "monthly";
+        }
+        var repeat = string.IsNullOrEmpty(newRepeat) ? oldValues.GetValueOrDefault(RepeatName)?.Trim().ToLowerInvariant() : newRepeat;
+        if (string.IsNullOrEmpty(repeat))
+        {
+            return changes;
+        }
+
+        // Another type of repetition starts a new rule: every 1 unless an interval is passed
+        var values = new Dictionary<string, string>(oldValues, StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(newRepeat) is false)
+        {
+            values.Remove("repeatInterval");
+            values.Remove("repeatWeekOfMonth");
+        }
+
+        foreach (var change in changes)
+        {
+            values[change.Name] = change.Value;
+        }
+
+        return [new(RepeatName, DescribeRepeat(repeat, values, localizer))];
     }
 
     // The old meeting: its title, date and time and, for a change, the fields a change can give other values
     private static AgentActionArgument[] TransformDetails(
-        string functionName, AgentActionArgument[] details, bool hasOld, DateTime oldStart, DateTime oldEnd)
+        string functionName, AgentActionArgument[] details, AgentActionArgument[] arguments, bool hasOld, DateTime oldStart, DateTime oldEnd,
+        IStringLocalizer localizer)
     {
         var result = new List<AgentActionArgument>();
         result.AddRange(details.Where(static detail => detail.Name is "subject"));
@@ -122,7 +199,8 @@ internal static partial class AgentMeetingPreview
         // A cancellation and an answer to an invitation change nothing of the meeting: its title and time are enough
         if (functionName is UpdateFunctionName)
         {
-            result.AddRange(details.Where(static detail => detail.Name is not ("subject" or "start" or "end")));
+            result.AddRange(details.Where(static detail => detail.Name is not ("subject" or "start" or "end") && SeriesNames.Contains(detail.Name) is false));
+            result.AddRange(TransformOldRepeat(details, arguments, localizer));
         }
 
         return [.. result];
@@ -153,7 +231,7 @@ internal static partial class AgentMeetingPreview
             }
 
             // A time in a time zone the user named is shown with that zone: the meeting is set in it, not in the user's zone
-            var zone = FormatZone(string.IsNullOrWhiteSpace(newStartText) ? newEndText : newStartText);
+            var zone = FormatZone(values.GetValueOrDefault(TimeZoneName), string.IsNullOrWhiteSpace(newStartText) ? newEndText : newStartText, start.Value);
             return
             [
                 new(DateName, start.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
@@ -179,12 +257,31 @@ internal static partial class AgentMeetingPreview
         }
 
         var startOfDay = DateTime.MinValue + startTime.Value;
-        return [new(TimeName, endTime is null ? startOfDay.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(startOfDay, DateTime.MinValue + endTime.Value))];
+        var seriesZone = FormatZone(values.GetValueOrDefault(TimeZoneName), null, hasOld ? oldStart : DateTime.Today);
+        return [new(TimeName, (endTime is null ? startOfDay.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(startOfDay, DateTime.MinValue + endTime.Value)) + seriesZone)];
     }
 
     private static string FormatTime(DateTime start, DateTime end)
         =>
         start.ToString("HH:mm", CultureInfo.InvariantCulture) + "–" + end.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    // The time zone the user named: its offset on the date of the meeting, or the offset of the time itself.
+    // Empty for the time zone of the user
+    internal static string FormatZone(string? timeZone, string? value, DateTime date)
+    {
+        if (string.IsNullOrWhiteSpace(timeZone) || TimeZoneInfo.TryFindSystemTimeZoneById(timeZone.Trim(), out var zone) is false)
+        {
+            return FormatZone(value);
+        }
+
+        var offset = zone.GetUtcOffset(date);
+        var sign = offset < TimeSpan.Zero ? "-" : "+";
+        offset = offset.Duration();
+
+        return offset == TimeSpan.Zero
+            ? " (UTC)"
+            : $" (UTC{sign}{offset.Hours.ToString(CultureInfo.InvariantCulture)}{(offset.Minutes is 0 ? string.Empty : ":" + offset.Minutes.ToString("00", CultureInfo.InvariantCulture))})";
+    }
 
     // " (UTC+3)" for a time passed with an offset, empty for a time without one, which is in the time zone of the user
     internal static string FormatZone(string? value)
@@ -234,6 +331,18 @@ internal static partial class AgentMeetingPreview
             : Find(localizer, ValuePrefix + repeat) ?? repeat;
 
         var days = values.GetValueOrDefault("repeatDays");
+
+        // "Каждый месяц: первая пятница"
+        var weekOfMonth = values.GetValueOrDefault("repeatWeekOfMonth")?.Trim().ToLowerInvariant();
+        if (repeat is "monthly" && string.IsNullOrWhiteSpace(weekOfMonth) is false && string.IsNullOrWhiteSpace(days) is false)
+        {
+            var day = days.Split(", ")[0].Trim().ToLowerInvariant();
+            var week = Find(localizer, WeekOfMonthPrefix + weekOfMonth + "_" + (Find(localizer, GenderPrefix + day) ?? "m")) ??
+                Find(localizer, WeekOfMonthPrefix + weekOfMonth) ?? weekOfMonth;
+
+            return text + ": " + week + " " + (Find(localizer, ValuePrefix + day) ?? day);
+        }
+
         if (repeat is not "weekly" || string.IsNullOrWhiteSpace(days))
         {
             return text;

@@ -70,6 +70,30 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Раз в {0} дн.</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Раз в {0} нед.</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Раз в {0} мес.</value></data>
+  <data name="WeekOfMonth_first_m" xml:space="preserve"><value>первый</value></data>
+  <data name="WeekOfMonth_first_f" xml:space="preserve"><value>первая</value></data>
+  <data name="WeekOfMonth_first_n" xml:space="preserve"><value>первое</value></data>
+  <data name="WeekOfMonth_second_m" xml:space="preserve"><value>второй</value></data>
+  <data name="WeekOfMonth_second_f" xml:space="preserve"><value>вторая</value></data>
+  <data name="WeekOfMonth_second_n" xml:space="preserve"><value>второе</value></data>
+  <data name="WeekOfMonth_third_m" xml:space="preserve"><value>третий</value></data>
+  <data name="WeekOfMonth_third_f" xml:space="preserve"><value>третья</value></data>
+  <data name="WeekOfMonth_third_n" xml:space="preserve"><value>третье</value></data>
+  <data name="WeekOfMonth_fourth_m" xml:space="preserve"><value>четвёртый</value></data>
+  <data name="WeekOfMonth_fourth_f" xml:space="preserve"><value>четвёртая</value></data>
+  <data name="WeekOfMonth_fourth_n" xml:space="preserve"><value>четвёртое</value></data>
+  <data name="WeekOfMonth_last_m" xml:space="preserve"><value>последний</value></data>
+  <data name="WeekOfMonth_last_f" xml:space="preserve"><value>последняя</value></data>
+  <data name="WeekOfMonth_last_n" xml:space="preserve"><value>последнее</value></data>
+  <data name="Gender_monday" xml:space="preserve"><value>m</value></data>
+  <data name="Gender_tuesday" xml:space="preserve"><value>m</value></data>
+  <data name="Gender_wednesday" xml:space="preserve"><value>f</value></data>
+  <data name="Gender_thursday" xml:space="preserve"><value>m</value></data>
+  <data name="Gender_friday" xml:space="preserve"><value>f</value></data>
+  <data name="Gender_saturday" xml:space="preserve"><value>f</value></data>
+  <data name="Gender_sunday" xml:space="preserve"><value>n</value></data>
+  <data name="Arg_create_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Неделя месяца</value></data>
+  <data name="Arg_update_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Неделя месяца</value></data>
   <data name="Title_update_meeting" xml:space="preserve"><value>Изменить встречу</value></data>
   <data name="Title_cancel_meeting" xml:space="preserve"><value>Отменить встречу</value></data>
   <data name="Title_respond_meeting" xml:space="preserve"><value>Ответить на приглашение</value></data>
@@ -89,6 +113,10 @@
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Убрать</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Убрать проект</value></data>
   <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Дни</value></data>
+  <data name="Arg_create_meeting_timeZone" xml:space="preserve"><value>Часовой пояс</value></data>
+  <data name="Arg_update_meeting_timeZone" xml:space="preserve"><value>Часовой пояс</value></data>
+  <data name="Arg_update_meeting_repeat" xml:space="preserve"><value>Повторение</value></data>
+  <data name="Arg_update_meeting_repeatInterval" xml:space="preserve"><value>Интервал</value></data>
   <data name="Arg_update_meeting_repeatUntil" xml:space="preserve"><value>Конец серии</value></data>
   <data name="Arg_update_meeting_repeatCount" xml:space="preserve"><value>Количество встреч</value></data>
   <data name="LabelFrom_update_meeting_projectId" xml:space="preserve"><value>projectType</value></data>

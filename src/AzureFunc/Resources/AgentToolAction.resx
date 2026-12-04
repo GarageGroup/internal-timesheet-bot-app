@@ -70,6 +70,13 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Every {0} days</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Every {0} weeks</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Every {0} months</value></data>
+  <data name="WeekOfMonth_first" xml:space="preserve"><value>first</value></data>
+  <data name="WeekOfMonth_second" xml:space="preserve"><value>second</value></data>
+  <data name="WeekOfMonth_third" xml:space="preserve"><value>third</value></data>
+  <data name="WeekOfMonth_fourth" xml:space="preserve"><value>fourth</value></data>
+  <data name="WeekOfMonth_last" xml:space="preserve"><value>last</value></data>
+  <data name="Arg_create_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Week of the month</value></data>
+  <data name="Arg_update_meeting_repeatWeekOfMonth" xml:space="preserve"><value>Week of the month</value></data>
   <data name="Title_update_meeting" xml:space="preserve"><value>Change a meeting</value></data>
   <data name="Title_cancel_meeting" xml:space="preserve"><value>Cancel a meeting</value></data>
   <data name="Title_respond_meeting" xml:space="preserve"><value>Answer an invitation</value></data>
@@ -89,6 +96,10 @@
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Remove</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Remove the project</value></data>
   <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Days</value></data>
+  <data name="Arg_create_meeting_timeZone" xml:space="preserve"><value>Time zone</value></data>
+  <data name="Arg_update_meeting_timeZone" xml:space="preserve"><value>Time zone</value></data>
+  <data name="Arg_update_meeting_repeat" xml:space="preserve"><value>Repeats</value></data>
+  <data name="Arg_update_meeting_repeatInterval" xml:space="preserve"><value>Interval</value></data>
   <data name="Arg_update_meeting_repeatUntil" xml:space="preserve"><value>Series ends</value></data>
   <data name="Arg_update_meeting_repeatCount" xml:space="preserve"><value>Number of meetings</value></data>
   <data name="LabelFrom_update_meeting_projectId" xml:space="preserve"><value>projectType</value></data>
