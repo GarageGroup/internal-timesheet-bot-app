@@ -762,20 +762,28 @@ public static class AgentToolActionPreviewTest
     }
 
     [Fact]
-    public static void Build_UpdateMeetingNotFoundInResults_ExpectSearchKeysShown()
+    public static void Build_UpdateMeetingNotSeenByBot_ExpectOldValuesFromSearchKeysStruckOutAndNoId()
     {
         var (rich, _) = AgentToolActionPreview.Build(
             CreateAction(
                 "update_meeting",
-                new AgentActionArgument("meetingId", "AAMk..."),
-                new AgentActionArgument("meetingStart", "2026-12-01T16:00:00+03:00"),
-                new AgentActionArgument("meetingSubject", "Тест создания"),
-                new AgentActionArgument("subject", "Тест")),
+                new AgentActionArgument("meetingId", "AAMkAGE4NDI2ZDJiLWMwYWUt"),
+                new AgentActionArgument("meetingStart", "2026-12-04T11:00:00+03:00"),
+                new AgentActionArgument("meetingSubject", "X5 Daily"),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("subject", "X5. Daily"),
+                new AgentActionArgument("startTime", "12:00")),
             MeetingChangeLocalizer,
             "ru");
 
-        Assert.Contains("<tr><th align=\"left\">Начало встречи</th><td>1 декабря 2026, вторник 16:00</td></tr>", rich);
-        Assert.Contains("<tr><th align=\"left\">Тема встречи</th><td>Тест создания</td></tr>", rich);
+        Assert.Equal(
+            "<p><b>Изменить встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Тема</th><td><s>X5 Daily</s><br>X5. Daily</td></tr>" +
+            "<tr><th align=\"left\">Дата</th><td>4 декабря 2026, пятница</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td><s>11:00</s><br>12:00</td></tr>" +
+            "<tr><th align=\"left\">Что меняем</th><td>Вся серия</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
     }
 
     [Fact]

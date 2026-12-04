@@ -96,6 +96,37 @@ internal static partial class AgentMeetingPreview
 
     private const string UpdateFunctionName = "update_meeting";
 
+    // A meeting the bot has not seen, for example after a restart, is still shown by the start and the title the model
+    // passed to find it: they are its old values, and the long id is not shown
+    private static AgentActionArgument[] WithMeetingFromSearchKeys(AgentActionArgument[] arguments)
+    {
+        var index = Array.FindIndex(arguments, static argument => argument.Name is MeetingIdName);
+        if (index < 0 || arguments[index].Details is { Length: > 0 } || string.IsNullOrWhiteSpace(arguments[index].Display) is false)
+        {
+            return arguments;
+        }
+
+        var details = new List<AgentActionArgument>();
+        if (Array.Find(arguments, static argument => argument.Name is "meetingSubject") is { Value: { Length: > 0 } subject })
+        {
+            details.Add(new("subject", subject.Trim()));
+        }
+
+        if (Array.Find(arguments, static argument => argument.Name is "meetingStart") is { Value: { Length: > 0 } start })
+        {
+            details.Add(new("start", start.Trim()));
+        }
+
+        if (details.Count is 0)
+        {
+            return arguments;
+        }
+
+        var result = (AgentActionArgument[])arguments.Clone();
+        result[index] = arguments[index] with { Details = [.. details] };
+        return result;
+    }
+
     internal static bool IsChange(string functionName)
         =>
         functionName is UpdateFunctionName or "cancel_meeting" or "respond_meeting";
@@ -105,11 +136,12 @@ internal static partial class AgentMeetingPreview
     // The start and the title the server finds the meeting by are shown only when the meeting itself is not known
     internal static AgentActionArgument[] TransformChange(string functionName, AgentActionArgument[] arguments, IStringLocalizer localizer)
     {
+        arguments = WithMeetingFromSearchKeys(arguments);
         var meeting = Array.Find(arguments, static argument => argument.Name is MeetingIdName);
         var oldValues = (meeting?.Details ?? []).ToDictionary(static detail => detail.Name, static detail => detail.Value, StringComparer.Ordinal);
 
-        var hasOld = TryParseLocal(oldValues.GetValueOrDefault("start"), out var oldStart) &
-            TryParseLocal(oldValues.GetValueOrDefault("end"), out var oldEnd);
+        var hasOldStart = TryParseLocal(oldValues.GetValueOrDefault("start"), out var oldStart);
+        var hasOld = hasOldStart & TryParseLocal(oldValues.GetValueOrDefault("end"), out var oldEnd);
 
         var isMeetingKnown = meeting is not null && (meeting.Details is { Length: > 0 } || string.IsNullOrWhiteSpace(meeting.Display) is false);
 
@@ -123,7 +155,7 @@ internal static partial class AgentMeetingPreview
 
             if (ReferenceEquals(argument, meeting) && meeting.Details is { Length: > 0 } details)
             {
-                result.Add(meeting with { Details = TransformDetails(functionName, details, arguments, hasOld, oldStart, oldEnd, localizer) });
+                result.Add(meeting with { Details = TransformDetails(functionName, details, arguments, hasOld, hasOldStart, oldStart, oldEnd, localizer) });
                 continue;
             }
 
@@ -180,7 +212,7 @@ internal static partial class AgentMeetingPreview
 
     // The old meeting: its title, date and time and, for a change, the fields a change can give other values
     private static AgentActionArgument[] TransformDetails(
-        string functionName, AgentActionArgument[] details, AgentActionArgument[] arguments, bool hasOld, DateTime oldStart, DateTime oldEnd,
+        string functionName, AgentActionArgument[] details, AgentActionArgument[] arguments, bool hasOld, bool hasOldStart, DateTime oldStart, DateTime oldEnd,
         IStringLocalizer localizer)
     {
         var result = new List<AgentActionArgument>();
@@ -190,6 +222,12 @@ internal static partial class AgentMeetingPreview
         {
             result.Add(new(DateName, oldStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
             result.Add(new(TimeName, FormatTime(oldStart, oldEnd)));
+        }
+        else if (hasOld is false && hasOldStart && details.Any(static detail => detail.Name is "end") is false)
+        {
+            // Only the start is known: the meeting was found by its start and title
+            result.Add(new(DateName, oldStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            result.Add(new(TimeName, oldStart.ToString("HH:mm", CultureInfo.InvariantCulture)));
         }
         else
         {
