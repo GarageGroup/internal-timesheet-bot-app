@@ -91,6 +91,11 @@ internal static partial class AgentToolActionPreview
             return BuildRows(action, AgentMeetingPreview.Transform(action.Arguments, localizer), localizer, locale);
         }
 
+        if (AgentMeetingPreview.IsChange(action.FunctionName))
+        {
+            action = action with { Arguments = AgentMeetingPreview.TransformChange(action.FunctionName, action.Arguments) };
+        }
+
         // An action with a single reference to an object, such as deleting a time entry, shows the fields of that object.
         // So the user sees the same table as when the object is created, not one line with everything in it
         if (action.Arguments is [{ Details.Length: > 0 } single])

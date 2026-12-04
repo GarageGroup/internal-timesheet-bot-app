@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.SemanticKernel;
 using ModelContextProtocol.Client;
@@ -28,7 +29,20 @@ public static class AgentMcpResultTest
                     static () => new
                     {
                         timeZone = "Europe/Moscow",
-                        meetings = new[] { new { id = MeetingId, subject = "Test", name = "Test (2026-12-02 17:00)" } }
+                        meetings = new[]
+                        {
+                            new
+                            {
+                                id = MeetingId,
+                                subject = "Test",
+                                start = "2026-12-02T17:00:00+03:00",
+                                end = "2026-12-02T17:30:00+03:00",
+                                location = "Room 1",
+                                project = new { id = "839bb7ea-6e1f-4ba0-a5fb-a63769a20e65", type = "Opportunity", name = "AMBY. CRM" },
+                                timesheetComment = "#Sync",
+                                name = "Test (2026-12-02 17:00)"
+                            }
+                        }
                     },
                     new() { Name = "list_meetings" }),
                 McpServerTool.Create(
@@ -60,5 +74,13 @@ public static class AgentMcpResultTest
 
         Assert.Equal("Test (2026-12-02 17:00)", cache.FindDisplay(15, MeetingId));
         Assert.Equal("Kristina Yakovleva", cache.FindDisplay(15, "kyakovleva@example.com"));
+
+        // The fields of the meeting are kept, so a change of it shows the old values
+        Assert.Equal(
+            [
+                "subject=Test", "start=2026-12-02T17:00:00+03:00", "end=2026-12-02T17:30:00+03:00", "location=Room 1",
+                "projectId=839bb7ea-6e1f-4ba0-a5fb-a63769a20e65|AMBY. CRM", "projectType=Opportunity", "timesheetComment=#Sync"
+            ],
+            cache.Find(15, MeetingId)?.Details?.Select(static detail => $"{detail.Name}={detail.Value}" + (detail.Display is null ? string.Empty : "|" + detail.Display)));
     }
 }

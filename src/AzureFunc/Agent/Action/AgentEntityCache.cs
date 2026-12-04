@@ -126,7 +126,7 @@ internal sealed partial class AgentEntityCache
             }
             else if (text.Length >= MinOpaqueIdLength && element.TryGetProperty("name", out _))
             {
-                entities.Set(text, new(display));
+                entities.Set(text, new(display, BuildMeetingDetails(element)));
             }
         }
 
@@ -196,6 +196,31 @@ internal sealed partial class AgentEntityCache
         AddDetail(details, "description", GetText(element, "description"));
 
         return details.Count > 1 ? [.. details] : null;
+    }
+
+    // A calendar meeting is described with the arguments that change it, so a change shows the old value struck out
+    private static AgentActionArgument[]? BuildMeetingDetails(JsonElement element)
+    {
+        if (string.IsNullOrWhiteSpace(GetText(element, "subject")) || string.IsNullOrWhiteSpace(GetText(element, "start")))
+        {
+            return null;
+        }
+
+        var details = new List<AgentActionArgument>();
+        AddDetail(details, "subject", GetText(element, "subject"));
+        AddDetail(details, "start", GetText(element, "start"));
+        AddDetail(details, "end", GetText(element, "end"));
+        AddDetail(details, "location", GetText(element, "location"));
+
+        if (element.TryGetProperty("project", out var project) && project.ValueKind is JsonValueKind.Object &&
+            GetText(project, "id") is { Length: > 0 } projectId)
+        {
+            details.Add(new("projectId", projectId, GetText(project, "name")));
+            AddDetail(details, "projectType", GetText(project, "type"));
+        }
+
+        AddDetail(details, "timesheetComment", GetText(element, "timesheetComment"));
+        return [.. details];
     }
 
     private static void AddDetail(List<AgentActionArgument> details, string name, string? value)
