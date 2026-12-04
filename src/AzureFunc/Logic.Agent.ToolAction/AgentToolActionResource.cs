@@ -19,6 +19,9 @@ internal static class AgentToolActionResource
 
     public const string WeekOfMonthPrefix = "WeekOfMonth_";
 
+    // The name of a time zone by its IANA id: "TimeZone_Europe/Moscow" is "Москва"
+    public const string TimeZonePrefix = "TimeZone_";
+
     // The grammatical gender of a day of the week: the week of the month agrees with it in Russian
     public const string GenderPrefix = "Gender_";
 

@@ -71,7 +71,39 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Раз в {0} дн.</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Раз в {0} нед.</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Раз в {0} мес.</value></data>
-  <data name="TimeInZone" xml:space="preserve"><value>{0} по {1}</value></data>
+  <data name="TimeZone_Europe/Moscow" xml:space="preserve"><value>Москва</value></data>
+  <data name="TimeZone_Asia/Jerusalem" xml:space="preserve"><value>Израиль</value></data>
+  <data name="TimeZone_Europe/Kaliningrad" xml:space="preserve"><value>Калининград</value></data>
+  <data name="TimeZone_Europe/Samara" xml:space="preserve"><value>Самара</value></data>
+  <data name="TimeZone_Asia/Yekaterinburg" xml:space="preserve"><value>Екатеринбург</value></data>
+  <data name="TimeZone_Asia/Omsk" xml:space="preserve"><value>Омск</value></data>
+  <data name="TimeZone_Asia/Novosibirsk" xml:space="preserve"><value>Новосибирск</value></data>
+  <data name="TimeZone_Asia/Krasnoyarsk" xml:space="preserve"><value>Красноярск</value></data>
+  <data name="TimeZone_Asia/Irkutsk" xml:space="preserve"><value>Иркутск</value></data>
+  <data name="TimeZone_Asia/Vladivostok" xml:space="preserve"><value>Владивосток</value></data>
+  <data name="TimeZone_Europe/Minsk" xml:space="preserve"><value>Минск</value></data>
+  <data name="TimeZone_Europe/Kyiv" xml:space="preserve"><value>Киев</value></data>
+  <data name="TimeZone_Europe/Kiev" xml:space="preserve"><value>Киев</value></data>
+  <data name="TimeZone_Asia/Almaty" xml:space="preserve"><value>Алматы</value></data>
+  <data name="TimeZone_Asia/Tashkent" xml:space="preserve"><value>Ташкент</value></data>
+  <data name="TimeZone_Asia/Yerevan" xml:space="preserve"><value>Ереван</value></data>
+  <data name="TimeZone_Asia/Tbilisi" xml:space="preserve"><value>Тбилиси</value></data>
+  <data name="TimeZone_Asia/Baku" xml:space="preserve"><value>Баку</value></data>
+  <data name="TimeZone_Europe/Istanbul" xml:space="preserve"><value>Стамбул</value></data>
+  <data name="TimeZone_Asia/Dubai" xml:space="preserve"><value>Дубай</value></data>
+  <data name="TimeZone_Europe/London" xml:space="preserve"><value>Лондон</value></data>
+  <data name="TimeZone_Europe/Berlin" xml:space="preserve"><value>Берлин</value></data>
+  <data name="TimeZone_Europe/Paris" xml:space="preserve"><value>Париж</value></data>
+  <data name="TimeZone_America/New_York" xml:space="preserve"><value>Нью-Йорк</value></data>
+  <data name="TimeZone_America/Chicago" xml:space="preserve"><value>Чикаго</value></data>
+  <data name="TimeZone_America/Los_Angeles" xml:space="preserve"><value>Лос-Анджелес</value></data>
+  <data name="TimeZone_Asia/Bangkok" xml:space="preserve"><value>Бангкок</value></data>
+  <data name="TimeZone_Etc/UTC" xml:space="preserve"><value>UTC</value></data>
+  <data name="TimeZone_UTC" xml:space="preserve"><value>UTC</value></data>
+  <data name="Arg_create_meeting_meetingTimeZone" xml:space="preserve"><value>Пояс встречи</value></data>
+  <data name="Arg_create_meeting_myTime" xml:space="preserve"><value>По моему времени</value></data>
+  <data name="Arg_update_meeting_meetingTimeZone" xml:space="preserve"><value>Пояс встречи</value></data>
+  <data name="Arg_update_meeting_myTime" xml:space="preserve"><value>По моему времени</value></data>
   <data name="WeekOfMonth_first_m" xml:space="preserve"><value>первый</value></data>
   <data name="WeekOfMonth_first_f" xml:space="preserve"><value>первая</value></data>
   <data name="WeekOfMonth_first_n" xml:space="preserve"><value>первое</value></data>

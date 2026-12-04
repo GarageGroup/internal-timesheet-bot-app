@@ -71,7 +71,39 @@
   <data name="RepeatEvery_daily" xml:space="preserve"><value>Every {0} days</value></data>
   <data name="RepeatEvery_weekly" xml:space="preserve"><value>Every {0} weeks</value></data>
   <data name="RepeatEvery_monthly" xml:space="preserve"><value>Every {0} months</value></data>
-  <data name="TimeInZone" xml:space="preserve"><value>{0} in {1}</value></data>
+  <data name="TimeZone_Europe/Moscow" xml:space="preserve"><value>Moscow</value></data>
+  <data name="TimeZone_Asia/Jerusalem" xml:space="preserve"><value>Israel</value></data>
+  <data name="TimeZone_Europe/Kaliningrad" xml:space="preserve"><value>Kaliningrad</value></data>
+  <data name="TimeZone_Europe/Samara" xml:space="preserve"><value>Samara</value></data>
+  <data name="TimeZone_Asia/Yekaterinburg" xml:space="preserve"><value>Yekaterinburg</value></data>
+  <data name="TimeZone_Asia/Omsk" xml:space="preserve"><value>Omsk</value></data>
+  <data name="TimeZone_Asia/Novosibirsk" xml:space="preserve"><value>Novosibirsk</value></data>
+  <data name="TimeZone_Asia/Krasnoyarsk" xml:space="preserve"><value>Krasnoyarsk</value></data>
+  <data name="TimeZone_Asia/Irkutsk" xml:space="preserve"><value>Irkutsk</value></data>
+  <data name="TimeZone_Asia/Vladivostok" xml:space="preserve"><value>Vladivostok</value></data>
+  <data name="TimeZone_Europe/Minsk" xml:space="preserve"><value>Minsk</value></data>
+  <data name="TimeZone_Europe/Kyiv" xml:space="preserve"><value>Kyiv</value></data>
+  <data name="TimeZone_Europe/Kiev" xml:space="preserve"><value>Kiev</value></data>
+  <data name="TimeZone_Asia/Almaty" xml:space="preserve"><value>Almaty</value></data>
+  <data name="TimeZone_Asia/Tashkent" xml:space="preserve"><value>Tashkent</value></data>
+  <data name="TimeZone_Asia/Yerevan" xml:space="preserve"><value>Yerevan</value></data>
+  <data name="TimeZone_Asia/Tbilisi" xml:space="preserve"><value>Tbilisi</value></data>
+  <data name="TimeZone_Asia/Baku" xml:space="preserve"><value>Baku</value></data>
+  <data name="TimeZone_Europe/Istanbul" xml:space="preserve"><value>Istanbul</value></data>
+  <data name="TimeZone_Asia/Dubai" xml:space="preserve"><value>Dubai</value></data>
+  <data name="TimeZone_Europe/London" xml:space="preserve"><value>London</value></data>
+  <data name="TimeZone_Europe/Berlin" xml:space="preserve"><value>Berlin</value></data>
+  <data name="TimeZone_Europe/Paris" xml:space="preserve"><value>Paris</value></data>
+  <data name="TimeZone_America/New_York" xml:space="preserve"><value>New York</value></data>
+  <data name="TimeZone_America/Chicago" xml:space="preserve"><value>Chicago</value></data>
+  <data name="TimeZone_America/Los_Angeles" xml:space="preserve"><value>Los Angeles</value></data>
+  <data name="TimeZone_Asia/Bangkok" xml:space="preserve"><value>Bangkok</value></data>
+  <data name="TimeZone_Etc/UTC" xml:space="preserve"><value>UTC</value></data>
+  <data name="TimeZone_UTC" xml:space="preserve"><value>UTC</value></data>
+  <data name="Arg_create_meeting_meetingTimeZone" xml:space="preserve"><value>Meeting time zone</value></data>
+  <data name="Arg_create_meeting_myTime" xml:space="preserve"><value>My time</value></data>
+  <data name="Arg_update_meeting_meetingTimeZone" xml:space="preserve"><value>Meeting time zone</value></data>
+  <data name="Arg_update_meeting_myTime" xml:space="preserve"><value>My time</value></data>
   <data name="WeekOfMonth_first" xml:space="preserve"><value>first</value></data>
   <data name="WeekOfMonth_second" xml:space="preserve"><value>second</value></data>
   <data name="WeekOfMonth_third" xml:space="preserve"><value>third</value></data>

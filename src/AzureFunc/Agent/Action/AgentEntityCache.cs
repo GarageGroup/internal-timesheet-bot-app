@@ -219,6 +219,12 @@ internal sealed partial class AgentEntityCache
         AddDetail(details, "start", GetText(element, "start"));
         AddDetail(details, "end", GetText(element, "end"));
         AddDetail(details, "location", GetText(element, "location"));
+        AddDetail(details, "description", GetText(element, "description"));
+
+        if (element.TryGetProperty("isOnlineMeeting", out var isOnline) && isOnline.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            details.Add(new("isOnlineMeeting", isOnline.ValueKind is JsonValueKind.True ? "true" : "false"));
+        }
 
         if (element.TryGetProperty("project", out var project) && project.ValueKind is JsonValueKind.Object &&
             GetText(project, "id") is { Length: > 0 } projectId)
@@ -228,6 +234,12 @@ internal sealed partial class AgentEntityCache
         }
 
         AddDetail(details, "timesheetComment", GetText(element, "timesheetComment"));
+
+        // get_meeting gives the time zone the meeting was set in when it is not the user's
+        if (element.TryGetProperty("original", out var original) && original.ValueKind is JsonValueKind.Object)
+        {
+            AddDetail(details, AgentMeetingPreview.OriginalTimeZoneDetailName, GetText(original, "timeZone"));
+        }
 
         // get_meeting gives the rule of a series: a change of the series shows its old rule struck out
         if (element.TryGetProperty("series", out var series) && series.ValueKind is JsonValueKind.Object &&
@@ -266,13 +278,13 @@ internal sealed partial class AgentEntityCache
     private static AgentActionArgument[]? KeepSeries(AgentActionArgument[]? details, AgentActionArgument[]? oldDetails)
     {
         if (details is null || oldDetails is null ||
-            Array.Exists(details, static detail => detail.Name is SeriesRepeatName) ||
-            Array.Exists(oldDetails, static detail => detail.Name is SeriesRepeatName) is false)
+            Array.Exists(details, static detail => detail.Name is SeriesRepeatName or AgentMeetingPreview.OriginalTimeZoneDetailName) ||
+            Array.Exists(oldDetails, static detail => detail.Name is SeriesRepeatName or AgentMeetingPreview.OriginalTimeZoneDetailName) is false)
         {
             return details;
         }
 
-        return [.. details, .. oldDetails.Where(static detail => detail.Name is SeriesRepeatName or "repeatDays" or "repeatInterval" or "repeatWeekOfMonth" or "repeatUntil" or "repeatCount")];
+        return [.. details, .. oldDetails.Where(static detail => detail.Name is SeriesRepeatName or "repeatDays" or "repeatInterval" or "repeatWeekOfMonth" or "repeatUntil" or "repeatCount" or AgentMeetingPreview.OriginalTimeZoneDetailName)];
     }
 
     private static void AddDetail(List<AgentActionArgument> details, string name, string? value)
