@@ -77,31 +77,47 @@
   <data name="Arg_scope" xml:space="preserve"><value>Что меняем</value></data>
   <data name="Arg_comment" xml:space="preserve"><value>Сообщение</value></data>
   <data name="Arg_response" xml:space="preserve"><value>Ответ</value></data>
-  <data name="Arg_update_meeting_subject" xml:space="preserve"><value>Новая тема</value></data>
-  <data name="Arg_update_meeting_start" xml:space="preserve"><value>Новое начало</value></data>
-  <data name="Arg_update_meeting_end" xml:space="preserve"><value>Новый конец</value></data>
-  <data name="Arg_update_meeting_startTime" xml:space="preserve"><value>Новое время начала</value></data>
-  <data name="Arg_update_meeting_endTime" xml:space="preserve"><value>Новое время конца</value></data>
-  <data name="Arg_update_meeting_description" xml:space="preserve"><value>Новое описание</value></data>
-  <data name="Arg_update_meeting_location" xml:space="preserve"><value>Новое место</value></data>
+  <data name="Arg_update_meeting_subject" xml:space="preserve"><value>Тема</value></data>
+  <data name="Arg_update_meeting_start" xml:space="preserve"><value>Начало</value></data>
+  <data name="Arg_update_meeting_end" xml:space="preserve"><value>Конец</value></data>
+  <data name="Arg_update_meeting_startTime" xml:space="preserve"><value>Время начала</value></data>
+  <data name="Arg_update_meeting_endTime" xml:space="preserve"><value>Время конца</value></data>
+  <data name="Arg_update_meeting_description" xml:space="preserve"><value>Описание</value></data>
+  <data name="Arg_update_meeting_location" xml:space="preserve"><value>Место</value></data>
   <data name="Arg_update_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
   <data name="Arg_update_meeting_addAttendees" xml:space="preserve"><value>Пригласить</value></data>
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Убрать</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Убрать проект</value></data>
-  <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Новые дни</value></data>
+  <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Дни</value></data>
   <data name="Arg_update_meeting_repeatUntil" xml:space="preserve"><value>Конец серии</value></data>
   <data name="Arg_update_meeting_repeatCount" xml:space="preserve"><value>Количество встреч</value></data>
   <data name="LabelFrom_update_meeting_projectId" xml:space="preserve"><value>projectType</value></data>
   <data name="Hidden_update_meeting_projectName" xml:space="preserve"><value>true</value></data>
+  <data name="Arg_update_meeting_time" xml:space="preserve"><value>Время</value></data>
+  <data name="Arg_cancel_meeting_subject" xml:space="preserve"><value>Тема</value></data>
+  <data name="Arg_cancel_meeting_time" xml:space="preserve"><value>Время</value></data>
+  <data name="Arg_cancel_meeting_location" xml:space="preserve"><value>Место</value></data>
+  <data name="Arg_respond_meeting_subject" xml:space="preserve"><value>Тема</value></data>
+  <data name="Arg_respond_meeting_time" xml:space="preserve"><value>Время</value></data>
+  <data name="Arg_respond_meeting_location" xml:space="preserve"><value>Место</value></data>
+  <data name="Arg_meetingStart" xml:space="preserve"><value>Начало встречи</value></data>
+  <data name="Arg_meetingSubject" xml:space="preserve"><value>Тема встречи</value></data>
   <data name="Value_occurrence" xml:space="preserve"><value>Только эта встреча</value></data>
   <data name="Value_series" xml:space="preserve"><value>Вся серия</value></data>
   <data name="Value_accept" xml:space="preserve"><value>Принять</value></data>
   <data name="Value_decline" xml:space="preserve"><value>Отклонить</value></data>
   <data name="Value_tentative" xml:space="preserve"><value>Под вопросом</value></data>
   <data name="Value_me" xml:space="preserve"><value>Я</value></data>
+  <data name="Arg_create_meeting_timesheetComment" xml:space="preserve"><value>Комментарий для списания</value></data>
+  <data name="Arg_update_meeting_timesheetComment" xml:space="preserve"><value>Комментарий для списания</value></data>
   <data name="Arg_create_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
   <data name="TimesheetTotal" xml:space="preserve"><value>Итого</value></data>
   <data name="TimesheetPeriodTotal" xml:space="preserve"><value>Итого за период</value></data>
+  <data name="MeetingCountOne" xml:space="preserve"><value>{0} встреча</value></data>
+  <data name="MeetingCountFew" xml:space="preserve"><value>{0} встречи</value></data>
+  <data name="MeetingCountMany" xml:space="preserve"><value>{0} встреч</value></data>
+  <data name="MeetingCancelled" xml:space="preserve"><value>отменена</value></data>
+  <data name="MeetingMorePeople" xml:space="preserve"><value>и ещё {0}</value></data>
   <data name="HoursUnit" xml:space="preserve"><value>ч</value></data>
   <data name="PreviewHintMany" xml:space="preserve"><value>Пока ничего не изменено. Проверьте действия и подтвердите их все одной кнопкой.</value></data>
   <data name="PreviewTitleMany" xml:space="preserve"><value>Подготовлено действий: {0}</value></data>

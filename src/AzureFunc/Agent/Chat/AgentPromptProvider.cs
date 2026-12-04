@@ -7,8 +7,11 @@ using System.Threading.Tasks;
 
 namespace GarageGroup.Internal.Timesheet;
 
-internal sealed class AgentPromptProvider(IAgentPromptSource source, TimeZoneInfo timeZone, TimeProvider timeProvider)
+internal sealed class AgentPromptProvider(
+    IAgentPromptSource source, TimeZoneInfo timeZone, TimeProvider timeProvider, IAgentRulesSource? rulesSource = null)
 {
+    internal const string RulesPlaceholder = "{{TimesheetRules}}";
+
     internal const string RelativePath = "Prompts/AgentSystem.md";
 
     private const int CalendarDaysBefore = 45;
@@ -29,6 +32,13 @@ internal sealed class AgentPromptProvider(IAgentPromptSource source, TimeZoneInf
     {
         var template = await source.GetTemplateAsync(cancellationToken).ConfigureAwait(false);
         var today = TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), timeZone);
+
+        // The company rules of booking time are kept apart from the prompt, so their source can change, for example to Notion
+        if (rulesSource is not null && template.Contains(RulesPlaceholder, StringComparison.Ordinal))
+        {
+            var rules = await rulesSource.GetRulesAsync(cancellationToken).ConfigureAwait(false);
+            template = template.Replace(RulesPlaceholder, rules, StringComparison.Ordinal);
+        }
 
         return template
             .Replace("{{Today}}", today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.Ordinal)

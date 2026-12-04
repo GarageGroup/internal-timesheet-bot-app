@@ -87,9 +87,31 @@ internal sealed partial class AgentEntityCache
             return;
         }
 
+        // An MCP tool returns its JSON as the text of the result, so a string that holds JSON is read as well
+        if (element.ValueKind is JsonValueKind.String && element.GetString() is { Length: > 1 } json && json[0] is '{' or '[')
+        {
+            try
+            {
+                using var nested = JsonDocument.Parse(json);
+                Remember(entities, nested.RootElement, depth + 1);
+            }
+            catch (JsonException)
+            {
+                // The text only looks like JSON
+            }
+
+            return;
+        }
+
         if (element.ValueKind is not JsonValueKind.Object)
         {
             return;
+        }
+
+        // A person found by the calendar is remembered by the address, so the preview shows the name instead of it
+        if (GetText(element, "email") is { } email && email.Contains('@') && GetText(element, "name") is { Length: > 0 } personName)
+        {
+            entities.Set(email.Trim(), new(personName));
         }
 
         if (element.TryGetProperty("id", out var idElement) && idElement.ValueKind is JsonValueKind.String &&
@@ -104,7 +126,7 @@ internal sealed partial class AgentEntityCache
             }
             else if (text.Length >= MinOpaqueIdLength && element.TryGetProperty("name", out _))
             {
-                entities.Set(text, new(display));
+                entities.Set(text, new(display, BuildMeetingDetails(element)));
             }
         }
 
@@ -174,6 +196,31 @@ internal sealed partial class AgentEntityCache
         AddDetail(details, "description", GetText(element, "description"));
 
         return details.Count > 1 ? [.. details] : null;
+    }
+
+    // A calendar meeting is described with the arguments that change it, so a change shows the old value struck out
+    private static AgentActionArgument[]? BuildMeetingDetails(JsonElement element)
+    {
+        if (string.IsNullOrWhiteSpace(GetText(element, "subject")) || string.IsNullOrWhiteSpace(GetText(element, "start")))
+        {
+            return null;
+        }
+
+        var details = new List<AgentActionArgument>();
+        AddDetail(details, "subject", GetText(element, "subject"));
+        AddDetail(details, "start", GetText(element, "start"));
+        AddDetail(details, "end", GetText(element, "end"));
+        AddDetail(details, "location", GetText(element, "location"));
+
+        if (element.TryGetProperty("project", out var project) && project.ValueKind is JsonValueKind.Object &&
+            GetText(project, "id") is { Length: > 0 } projectId)
+        {
+            details.Add(new("projectId", projectId, GetText(project, "name")));
+            AddDetail(details, "projectType", GetText(project, "type"));
+        }
+
+        AddDetail(details, "timesheetComment", GetText(element, "timesheetComment"));
+        return [.. details];
     }
 
     private static void AddDetail(List<AgentActionArgument> details, string name, string? value)

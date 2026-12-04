@@ -602,37 +602,199 @@ public static class AgentToolActionPreviewTest
     }
 
     [Fact]
-    public static void Build_UpdateMeeting_ExpectMeetingNameWithDateScopeAndNewTime()
+    public static void EntityCache_McpResultWithJsonInText_ExpectMeetingsAndPeopleRemembered()
+    {
+        var cache = new AgentEntityCache();
+        var meetingId = "AAMkAGE4NDI2ZDJiLWMwYWUt" + new string('x', 120);
+
+        // An MCP tool result: the JSON of the tool is the text of a content block
+        var meetings = $$"""{"meetings":[{"id":"{{meetingId}}","name":"Test (2026-12-02 17:00)","subject":"Test"}]}""";
+        var people = """[{"name":"Kristina Yakovleva","email":"kyakovleva@example.com"}]""";
+        cache.Remember(15, System.Text.Json.JsonSerializer.Serialize(new { content = new[] { new { type = "text", text = meetings } } }));
+        cache.Remember(15, System.Text.Json.JsonSerializer.Serialize(new { content = new[] { new { type = "text", text = people } } }));
+
+        Assert.Equal("Test (2026-12-02 17:00)", cache.FindDisplay(15, meetingId));
+        Assert.Equal("Kristina Yakovleva", cache.FindDisplay(15, "KYakovleva@example.com"));
+    }
+
+    [Fact]
+    public static void Build_MeetingAttendeesWithNames_ExpectNamesAndMe()
     {
         var localizer = new DictionaryLocalizer(
             new()
             {
                 ["PreviewHint"] = "Проверьте параметры.",
-                ["Title_update_meeting"] = "Изменить встречу",
-                ["Arg_meetingId"] = "Встреча",
-                ["Arg_scope"] = "Что меняем",
-                ["Arg_update_meeting_startTime"] = "Новое время начала",
-                ["Arg_update_meeting_addAttendees"] = "Пригласить",
-                ["Value_series"] = "Вся серия",
+                ["Arg_create_meeting_attendees"] = "Участники",
                 ["Value_me"] = "Я"
             });
 
         var (rich, _) = AgentToolActionPreview.Build(
             CreateAction(
-                "update_meeting",
-                new AgentActionArgument("meetingId", "AAMk...", "2026-12-01 16:00 Тест создания"),
-                new AgentActionArgument("scope", "series"),
-                new AgentActionArgument("startTime", "15:00"),
-                new AgentActionArgument("addAttendees", "me, anna@example.com")),
+                "create_meeting",
+                new AgentActionArgument("attendees", "me, kyakovleva@example.com", "me, Kristina Yakovleva")),
             localizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Участники</th><td>Я, Kristina Yakovleva</td></tr>", rich);
+    }
+
+    private static readonly DictionaryLocalizer MeetingChangeLocalizer = new(
+        new()
+        {
+            ["PreviewHint"] = "Проверьте параметры.",
+            ["Title_update_meeting"] = "Изменить встречу",
+            ["Title_cancel_meeting"] = "Отменить встречу",
+            ["Arg_meetingId"] = "Встреча",
+            ["Arg_meetingStart"] = "Начало встречи",
+            ["Arg_meetingSubject"] = "Тема встречи",
+            ["Arg_scope"] = "Что меняем",
+            ["Arg_date"] = "Дата",
+            ["Arg_update_meeting_subject"] = "Тема",
+            ["Arg_update_meeting_time"] = "Время",
+            ["Arg_update_meeting_location"] = "Место",
+            ["Arg_update_meeting_timesheetComment"] = "Комментарий для списания",
+            ["Arg_update_meeting_addAttendees"] = "Пригласить",
+            ["Arg_cancel_meeting_subject"] = "Тема",
+            ["Arg_cancel_meeting_time"] = "Время",
+            ["LabelFrom_update_meeting_projectId"] = "projectType",
+            ["Value_Opportunity"] = "Сделка",
+            ["Value_occurrence"] = "Только эта встреча",
+            ["Value_series"] = "Вся серия",
+            ["Value_me"] = "Я"
+        });
+
+    private static AgentActionArgument KnownMeeting()
+        =>
+        new("meetingId", "AAMk...", "X5 Meeting yf (2026-12-07 13:30)")
+        {
+            Details =
+            [
+                new("subject", "X5 Meeting yf"),
+                new("start", "2026-12-07T13:30:00+03:00"),
+                new("end", "2026-12-07T14:00:00+03:00"),
+                new("location", "Teams"),
+                new("projectId", "839bb7ea-6e1f-4ba0-a5fb-a63769a20e65", "AMBY. CRM"),
+                new("projectType", "Opportunity"),
+                new("timesheetComment", "#Sync")
+            ]
+        };
+
+    [Fact]
+    public static void Build_UpdateMeetingTitle_ExpectMeetingFieldsWithOldTitleStruckOutAndNoSearchKeys()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownMeeting(),
+                new AgentActionArgument("meetingStart", "2026-12-07T13:30:00+03:00"),
+                new AgentActionArgument("meetingSubject", "X5 Meeting yf"),
+                new AgentActionArgument("scope", "occurrence"),
+                new AgentActionArgument("subject", "X5 Meeting")),
+            MeetingChangeLocalizer,
             "ru");
 
         Assert.Equal(
             "<p><b>Изменить встречу</b></p><table compact>" +
-            "<tr><th align=\"left\">Встреча</th><td>1 декабря 2026, вторник 16:00 Тест создания</td></tr>" +
+            "<tr><th align=\"left\">Тема</th><td><s>X5 Meeting yf</s><br>X5 Meeting</td></tr>" +
+            "<tr><th align=\"left\">Дата</th><td>7 декабря 2026, понедельник</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td>13:30–14:00</td></tr>" +
+            "<tr><th align=\"left\">Место</th><td>Teams</td></tr>" +
+            "<tr><th align=\"left\">&#129309; Сделка</th><td>AMBY. CRM</td></tr>" +
+            "<tr><th align=\"left\">Комментарий для списания</th><td>#Sync</td></tr>" +
+            "<tr><th align=\"left\">Что меняем</th><td>Только эта встреча</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateMeetingStartWithoutEnd_ExpectOldTimeStruckOutAndSameDuration()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction("update_meeting", KnownMeeting(), new AgentActionArgument("start", "2026-12-08T15:00:00+03:00")),
+            MeetingChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Дата</th><td><s>7 декабря 2026, понедельник</s><br>8 декабря 2026, вторник</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>15:00–15:30</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Тема</th><td>X5 Meeting yf</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateSeriesStartTime_ExpectOnlyTimeChanged()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                KnownMeeting(),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("startTime", "15:00"),
+                new AgentActionArgument("addAttendees", "me, anna@example.com")),
+            MeetingChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Дата</th><td>7 декабря 2026, понедельник</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>15:00–15:30</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Что меняем</th><td>Вся серия</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Пригласить</th><td>Я, anna@example.com</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateUnknownMeetingWithName_ExpectMeetingNameAndNewTimeWithoutSearchKeys()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                new AgentActionArgument("meetingId", "AAMk...", "Тест создания (2026-12-01 16:00)"),
+                new AgentActionArgument("meetingStart", "2026-12-01T16:00:00+03:00"),
+                new AgentActionArgument("meetingSubject", "Тест создания"),
+                new AgentActionArgument("scope", "series"),
+                new AgentActionArgument("startTime", "15:00")),
+            MeetingChangeLocalizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Изменить встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Встреча</th><td>Тест создания (1 декабря 2026, вторник 16:00)</td></tr>" +
             "<tr><th align=\"left\">Что меняем</th><td>Вся серия</td></tr>" +
-            "<tr><th align=\"left\">Новое время начала</th><td>15:00</td></tr>" +
-            "<tr><th align=\"left\">Пригласить</th><td>Я, anna@example.com</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td>15:00</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateMeetingNotFoundInResults_ExpectSearchKeysShown()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "update_meeting",
+                new AgentActionArgument("meetingId", "AAMk..."),
+                new AgentActionArgument("meetingStart", "2026-12-01T16:00:00+03:00"),
+                new AgentActionArgument("meetingSubject", "Тест создания"),
+                new AgentActionArgument("subject", "Тест")),
+            MeetingChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Начало встречи</th><td>1 декабря 2026, вторник 16:00</td></tr>", rich);
+        Assert.Contains("<tr><th align=\"left\">Тема встречи</th><td>Тест создания</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_CancelMeeting_ExpectTitleDateAndTimeOnly()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "cancel_meeting",
+                KnownMeeting(),
+                new AgentActionArgument("meetingStart", "2026-12-07T13:30:00+03:00"),
+                new AgentActionArgument("meetingSubject", "X5 Meeting yf")),
+            MeetingChangeLocalizer,
+            "ru");
+
+        Assert.Equal(
+            "<p><b>Отменить встречу</b></p><table compact>" +
+            "<tr><th align=\"left\">Тема</th><td>X5 Meeting yf</td></tr>" +
+            "<tr><th align=\"left\">Дата</th><td>7 декабря 2026, понедельник</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td>13:30–14:00</td></tr>" +
             "</table><p>Проверьте параметры.</p>",
             rich);
     }

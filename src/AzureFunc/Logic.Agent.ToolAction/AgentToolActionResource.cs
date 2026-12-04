@@ -52,4 +52,16 @@ internal static class AgentToolActionResource
     public const string TimesheetPeriodTotal = "TimesheetPeriodTotal";
 
     public const string HoursUnit = "HoursUnit";
+
+    // The number of meetings of a day: {0} is the number, the three forms follow the plural rules of the language
+    public const string MeetingCountOne = "MeetingCountOne";
+
+    public const string MeetingCountFew = "MeetingCountFew";
+
+    public const string MeetingCountMany = "MeetingCountMany";
+
+    public const string MeetingCancelled = "MeetingCancelled";
+
+    // The people of a meeting that are not named in the list: {0} is their number
+    public const string MeetingMorePeople = "MeetingMorePeople";
 }

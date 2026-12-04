@@ -77,31 +77,47 @@
   <data name="Arg_scope" xml:space="preserve"><value>Applies to</value></data>
   <data name="Arg_comment" xml:space="preserve"><value>Message</value></data>
   <data name="Arg_response" xml:space="preserve"><value>Answer</value></data>
-  <data name="Arg_update_meeting_subject" xml:space="preserve"><value>New title</value></data>
-  <data name="Arg_update_meeting_start" xml:space="preserve"><value>New start</value></data>
-  <data name="Arg_update_meeting_end" xml:space="preserve"><value>New end</value></data>
-  <data name="Arg_update_meeting_startTime" xml:space="preserve"><value>New start time</value></data>
-  <data name="Arg_update_meeting_endTime" xml:space="preserve"><value>New end time</value></data>
-  <data name="Arg_update_meeting_description" xml:space="preserve"><value>New description</value></data>
-  <data name="Arg_update_meeting_location" xml:space="preserve"><value>New place</value></data>
+  <data name="Arg_update_meeting_subject" xml:space="preserve"><value>Title</value></data>
+  <data name="Arg_update_meeting_start" xml:space="preserve"><value>Start</value></data>
+  <data name="Arg_update_meeting_end" xml:space="preserve"><value>End</value></data>
+  <data name="Arg_update_meeting_startTime" xml:space="preserve"><value>Start time</value></data>
+  <data name="Arg_update_meeting_endTime" xml:space="preserve"><value>End time</value></data>
+  <data name="Arg_update_meeting_description" xml:space="preserve"><value>Description</value></data>
+  <data name="Arg_update_meeting_location" xml:space="preserve"><value>Place</value></data>
   <data name="Arg_update_meeting_isOnlineMeeting" xml:space="preserve"><value>Teams link</value></data>
   <data name="Arg_update_meeting_addAttendees" xml:space="preserve"><value>Invite</value></data>
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Remove</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Remove the project</value></data>
-  <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>New days</value></data>
+  <data name="Arg_update_meeting_repeatDays" xml:space="preserve"><value>Days</value></data>
   <data name="Arg_update_meeting_repeatUntil" xml:space="preserve"><value>Series ends</value></data>
   <data name="Arg_update_meeting_repeatCount" xml:space="preserve"><value>Number of meetings</value></data>
   <data name="LabelFrom_update_meeting_projectId" xml:space="preserve"><value>projectType</value></data>
   <data name="Hidden_update_meeting_projectName" xml:space="preserve"><value>true</value></data>
+  <data name="Arg_update_meeting_time" xml:space="preserve"><value>Time</value></data>
+  <data name="Arg_cancel_meeting_subject" xml:space="preserve"><value>Title</value></data>
+  <data name="Arg_cancel_meeting_time" xml:space="preserve"><value>Time</value></data>
+  <data name="Arg_cancel_meeting_location" xml:space="preserve"><value>Place</value></data>
+  <data name="Arg_respond_meeting_subject" xml:space="preserve"><value>Title</value></data>
+  <data name="Arg_respond_meeting_time" xml:space="preserve"><value>Time</value></data>
+  <data name="Arg_respond_meeting_location" xml:space="preserve"><value>Place</value></data>
+  <data name="Arg_meetingStart" xml:space="preserve"><value>Meeting start</value></data>
+  <data name="Arg_meetingSubject" xml:space="preserve"><value>Meeting title</value></data>
   <data name="Value_occurrence" xml:space="preserve"><value>This meeting only</value></data>
   <data name="Value_series" xml:space="preserve"><value>The whole series</value></data>
   <data name="Value_accept" xml:space="preserve"><value>Accept</value></data>
   <data name="Value_decline" xml:space="preserve"><value>Decline</value></data>
   <data name="Value_tentative" xml:space="preserve"><value>Tentative</value></data>
   <data name="Value_me" xml:space="preserve"><value>Me</value></data>
+  <data name="Arg_create_meeting_timesheetComment" xml:space="preserve"><value>Timesheet comment</value></data>
+  <data name="Arg_update_meeting_timesheetComment" xml:space="preserve"><value>Timesheet comment</value></data>
   <data name="Arg_create_meeting_isOnlineMeeting" xml:space="preserve"><value>Teams link</value></data>
   <data name="TimesheetTotal" xml:space="preserve"><value>Total</value></data>
   <data name="TimesheetPeriodTotal" xml:space="preserve"><value>Period total</value></data>
+  <data name="MeetingCountOne" xml:space="preserve"><value>{0} meeting</value></data>
+  <data name="MeetingCountFew" xml:space="preserve"><value>{0} meetings</value></data>
+  <data name="MeetingCountMany" xml:space="preserve"><value>{0} meetings</value></data>
+  <data name="MeetingCancelled" xml:space="preserve"><value>cancelled</value></data>
+  <data name="MeetingMorePeople" xml:space="preserve"><value>and {0} more</value></data>
   <data name="HoursUnit" xml:space="preserve"><value>h</value></data>
   <data name="PreviewHintMany" xml:space="preserve"><value>Nothing has been changed yet. Check the actions and confirm them all with one button.</value></data>
   <data name="PreviewTitleMany" xml:space="preserve"><value>Actions prepared: {0}</value></data>

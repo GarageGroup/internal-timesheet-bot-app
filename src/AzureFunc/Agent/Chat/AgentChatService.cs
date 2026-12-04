@@ -84,7 +84,7 @@ internal sealed class AgentChatService(
 
         // The calls do not depend on each other, so they run in parallel and a failed one does not stop the rest
         var results = await Task.WhenAll(
-            action.Calls.Select(call => InvokeCallAsync(toolSet, call, cancellationToken))).ConfigureAwait(false);
+            action.Calls.Select(call => InvokeCallAsync(toolSet, user, call, cancellationToken))).ConfigureAwait(false);
 
         var succeededCount = results.Count(static result => result.IsSucceeded);
         var status = succeededCount switch
@@ -325,7 +325,8 @@ internal sealed class AgentChatService(
             .Any(function => reply.Contains(function.Item2, StringComparison.OrdinalIgnoreCase));
     }
 
-    private async Task<CallResult> InvokeCallAsync(AgentToolSet toolSet, AgentActionCall call, CancellationToken cancellationToken)
+    private async Task<CallResult> InvokeCallAsync(
+        AgentToolSet toolSet, AgentUserContext user, AgentActionCall call, CancellationToken cancellationToken)
     {
         var function = toolSet.Plugins
             .FirstOrDefault(plugin => string.Equals(plugin.Name, call.ToolName, StringComparison.Ordinal))?
@@ -339,7 +340,13 @@ internal sealed class AgentChatService(
         try
         {
             var result = await function.InvokeAsync(new Kernel(), ReadArguments(call.ArgumentsJson), cancellationToken).ConfigureAwait(false);
-            return new(IsSucceeded: true, result.ToString());
+            var resultText = result.ToString();
+
+            // The model may refer to an object created by the action in the next request, for example to move a new meeting,
+            // so the confirmation of that request needs its name as well
+            entityCache.Remember(user.TelegramUserId, resultText);
+
+            return new(IsSucceeded: true, resultText);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

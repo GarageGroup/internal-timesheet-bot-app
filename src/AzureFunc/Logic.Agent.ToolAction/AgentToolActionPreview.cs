@@ -91,6 +91,11 @@ internal static partial class AgentToolActionPreview
             return BuildRows(action, AgentMeetingPreview.Transform(action.Arguments, localizer), localizer, locale);
         }
 
+        if (AgentMeetingPreview.IsChange(action.FunctionName))
+        {
+            action = action with { Arguments = AgentMeetingPreview.TransformChange(action.FunctionName, action.Arguments) };
+        }
+
         // An action with a single reference to an object, such as deleting a time entry, shows the fields of that object.
         // So the user sees the same table as when the object is created, not one line with everything in it
         if (action.Arguments is [{ Details.Length: > 0 } single])
@@ -246,11 +251,15 @@ internal static partial class AgentToolActionPreview
                 AgentProjectTypeIcon.Find(argument.Value),
                 Find(localizer, ValuePrefix + argument.Value)
                     ?? string.Join(", ", argument.Value.Split(", ").Select(item => Find(localizer, ValuePrefix + item) ?? item)))
-            : AgentEntityCache.ValueTokenRegex().Replace(
-                argument.Display,
-                match => AgentProjectTypeIcon.Find(match.Groups[1].Value)
-                    ?? Find(localizer, ValuePrefix + match.Groups[1].Value)
-                    ?? match.Groups[1].Value);
+            : string.Join(
+                ", ",
+                AgentEntityCache.ValueTokenRegex().Replace(
+                    argument.Display,
+                    match => AgentProjectTypeIcon.Find(match.Groups[1].Value)
+                        ?? Find(localizer, ValuePrefix + match.Groups[1].Value)
+                        ?? match.Groups[1].Value)
+                .Split(", ")
+                .Select(item => Find(localizer, ValuePrefix + item) ?? item));
 
         // A date and time, such as the start of a meeting, is shown as the date and the time of day the model passed.
         // The offset is not shown: the model passes the time in the time zone of the user

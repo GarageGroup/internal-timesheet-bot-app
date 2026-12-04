@@ -258,7 +258,7 @@ shared dependencies. Для уже существующей Function App её ф
 | `TIMESHEET_USER_SETTINGS_OPERATIONS` | Operation ID через пробел, которые меняют настройки пользователя (язык); после них бот заново читает профиль из Dataverse. По умолчанию `update-profile` |
 | `CALENDAR_MCP_URL` | Необязательный адрес MCP-сервера календаря Outlook в общем APIM, например `https://<apim>.azure-api.net/calendar-mcp/mcp`. Если не задан, календаря у агента нет |
 | `CALENDAR_MCP_AUDIENCE` | Audience токена пользователя для MCP-сервера календаря. По умолчанию `api://<AGENT_SIGN_IN_CLIENT_ID>`: сервер принимает токен приложения входа и обменивает его на токен Microsoft Graph |
-| `CALENDAR_NO_CONFIRMATION_OPERATIONS` | Инструменты календаря через пробел, которые выполняются без кнопки «Подтвердить». По умолчанию `list_meetings find_people`; создание, изменение, отмена и ответ на приглашение всегда подтверждаются |
+| `CALENDAR_NO_CONFIRMATION_OPERATIONS` | Инструменты календаря через пробел, которые выполняются без кнопки «Подтвердить». По умолчанию `list_meetings find_people get_meeting get_my_profile`; создание, изменение, отмена и ответ на приглашение всегда подтверждаются |
 
 #### Системный промпт
 

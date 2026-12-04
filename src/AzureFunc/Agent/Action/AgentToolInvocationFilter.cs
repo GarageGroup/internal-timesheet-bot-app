@@ -344,7 +344,17 @@ internal sealed class AgentToolInvocationFilter(
 
         var entity = value.ValueKind is JsonValueKind.String ? entityCache.Find(telegramUserId, text) : null;
 
-        return new(name, text, entity?.Display)
+        // In a list, such as the addresses of attendees, every known item is shown by its name
+        var display = entity?.Display;
+        if (value.ValueKind is JsonValueKind.Array && value.EnumerateArray().All(static item => item.ValueKind is JsonValueKind.String))
+        {
+            var items = value.EnumerateArray().Select(static item => item.GetString().OrEmpty()).ToArray();
+            var names = items.Select(item => entityCache.FindDisplay(telegramUserId, item) ?? item).ToArray();
+
+            display = names.SequenceEqual(items) ? null : string.Join(", ", names);
+        }
+
+        return new(name, text, display)
         {
             Details = entity?.Details,
             FinProject = entity?.FinProject
