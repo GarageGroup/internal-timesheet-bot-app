@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Localization;
 
 namespace GarageGroup.Internal.Timesheet;
@@ -10,7 +11,7 @@ using static AgentToolActionResource;
 
 // A meeting is confirmed by the date, the time and the repetition as people say them,
 // not by the start and the end of its first occurrence as the calendar function takes them
-internal static class AgentMeetingPreview
+internal static partial class AgentMeetingPreview
 {
     internal const string FunctionName = "create_meeting";
 
@@ -44,7 +45,7 @@ internal static class AgentMeetingPreview
         result.AddRange(arguments.Where(static argument => argument.Name is "subject"));
 
         result.Add(new(isSeries ? SeriesStartName : DateName, start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
-        result.Add(new(TimeName, start.ToString("HH:mm", CultureInfo.InvariantCulture) + "–" + end.ToString("HH:mm", CultureInfo.InvariantCulture)));
+        result.Add(new(TimeName, FormatTime(start, end) + FormatZone(values.GetValueOrDefault("start"))));
 
         if (isSeries)
         {
@@ -151,10 +152,12 @@ internal static class AgentMeetingPreview
                 return arguments.Where(static argument => argument.Name is "start" or "end");
             }
 
+            // A time in a time zone the user named is shown with that zone: the meeting is set in it, not in the user's zone
+            var zone = FormatZone(string.IsNullOrWhiteSpace(newStartText) ? newEndText : newStartText);
             return
             [
                 new(DateName, start.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                new(TimeName, end is null ? start.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(start.Value, end.Value))
+                new(TimeName, (end is null ? start.Value.ToString("HH:mm", CultureInfo.InvariantCulture) : FormatTime(start.Value, end.Value)) + zone)
             ];
         }
 
@@ -182,6 +185,35 @@ internal static class AgentMeetingPreview
     private static string FormatTime(DateTime start, DateTime end)
         =>
         start.ToString("HH:mm", CultureInfo.InvariantCulture) + "–" + end.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    // " (UTC+3)" for a time passed with an offset, empty for a time without one, which is in the time zone of the user
+    internal static string FormatZone(string? value)
+    {
+        var match = string.IsNullOrWhiteSpace(value) ? null : OffsetRegex().Match(value.Trim());
+        if (match is not { Success: true })
+        {
+            return string.Empty;
+        }
+
+        if (match.Value is "Z" or "z")
+        {
+            return " (UTC)";
+        }
+
+        var sign = match.Groups["sign"].Value;
+        var hours = int.Parse(match.Groups["hours"].Value, CultureInfo.InvariantCulture);
+        var minutes = match.Groups["minutes"].Value;
+
+        if (hours is 0 && minutes is "00")
+        {
+            return " (UTC)";
+        }
+
+        return $" (UTC{sign}{hours.ToString(CultureInfo.InvariantCulture)}{(minutes is "00" ? string.Empty : ":" + minutes)})";
+    }
+
+    [GeneratedRegex(@"(?<=T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?:[Zz]|(?<sign>[+-])(?<hours>\d{2}):?(?<minutes>\d{2}))$", RegexOptions.CultureInvariant)]
+    private static partial Regex OffsetRegex();
 
     private static bool TryParseTime(string? value, out TimeSpan time)
     {

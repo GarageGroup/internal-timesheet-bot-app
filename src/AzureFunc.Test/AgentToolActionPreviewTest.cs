@@ -710,7 +710,7 @@ public static class AgentToolActionPreviewTest
     public static void Build_UpdateMeetingStartWithoutEnd_ExpectOldTimeStruckOutAndSameDuration()
     {
         var (rich, _) = AgentToolActionPreview.Build(
-            CreateAction("update_meeting", KnownMeeting(), new AgentActionArgument("start", "2026-12-08T15:00:00+03:00")),
+            CreateAction("update_meeting", KnownMeeting(), new AgentActionArgument("start", "2026-12-08T15:00:00")),
             MeetingChangeLocalizer,
             "ru");
 
@@ -862,8 +862,8 @@ public static class AgentToolActionPreviewTest
             CreateAction(
                 "create_meeting",
                 new AgentActionArgument("subject", "Синк"),
-                new AgentActionArgument("start", "2026-11-30T12:00:00+03:00"),
-                new AgentActionArgument("end", "2026-11-30T12:30:00+03:00"),
+                new AgentActionArgument("start", "2026-11-30T12:00:00"),
+                new AgentActionArgument("end", "2026-11-30T12:30:00"),
                 new AgentActionArgument("isOnlineMeeting", "true"),
                 new AgentActionArgument("repeat", "weekly"),
                 new AgentActionArgument("repeatDays", "monday, wednesday, friday"),
@@ -908,8 +908,8 @@ public static class AgentToolActionPreviewTest
             CreateAction(
                 "create_meeting",
                 new AgentActionArgument("subject", "Тест"),
-                new AgentActionArgument("start", "2026-12-02T16:00:00+03:00"),
-                new AgentActionArgument("end", "2026-12-02T17:00:00+03:00")),
+                new AgentActionArgument("start", "2026-12-02T16:00:00"),
+                new AgentActionArgument("end", "2026-12-02T17:00:00")),
             MeetingLocalizer,
             "ru");
 
@@ -946,6 +946,60 @@ public static class AgentToolActionPreviewTest
             "</table><p>Проверьте параметры.</p>",
             rich);
     }
+
+    [Fact]
+    public static void Build_CreateMeetingInNamedTimeZone_ExpectTimeWithZone()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Sync"),
+                new AgentActionArgument("start", "2026-12-04T15:00:00+03:00"),
+                new AgentActionArgument("end", "2026-12-04T15:30:00+03:00")),
+            MeetingLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Время</th><td>15:00–15:30 (UTC+3)</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_CreateMeetingInUserTimeZone_ExpectTimeWithoutZone()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction(
+                "create_meeting",
+                new AgentActionArgument("subject", "Sync"),
+                new AgentActionArgument("start", "2026-12-04T15:00:00"),
+                new AgentActionArgument("end", "2026-12-04T15:30:00")),
+            MeetingLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Время</th><td>15:00–15:30</td></tr>", rich);
+    }
+
+    [Fact]
+    public static void Build_UpdateMeetingStartInNamedTimeZone_ExpectNewTimeWithZone()
+    {
+        var (rich, _) = AgentToolActionPreview.Build(
+            CreateAction("update_meeting", KnownMeeting(), new AgentActionArgument("start", "2026-12-08T15:00:00+02:00")),
+            MeetingChangeLocalizer,
+            "ru");
+
+        Assert.Contains("<tr><th align=\"left\">Время</th><td><s>13:30–14:00</s><br>15:00–15:30 (UTC+2)</td></tr>", rich);
+    }
+
+    [Theory]
+    [InlineData("2026-12-04T15:00:00+03:00", " (UTC+3)")]
+    [InlineData("2026-12-04T15:00+05:30", " (UTC+5:30)")]
+    [InlineData("2026-12-04T15:00:00-04:00", " (UTC-4)")]
+    [InlineData("2026-12-04T15:00:00Z", " (UTC)")]
+    [InlineData("2026-12-04T15:00:00+00:00", " (UTC)")]
+    [InlineData("2026-12-04T15:00:00", "")]
+    [InlineData("2026-12-04", "")]
+    [InlineData(null, "")]
+    public static void FormatZone_ExpectOffsetOfNamedTimeZoneOnly(string? value, string expected)
+        =>
+        Assert.Equal(expected, AgentMeetingPreview.FormatZone(value));
 
     private static AgentPendingAction CreateAction(string functionName, params AgentActionArgument[] arguments)
         =>
