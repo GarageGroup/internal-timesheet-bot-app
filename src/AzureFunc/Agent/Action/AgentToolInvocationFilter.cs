@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -105,7 +106,17 @@ internal sealed class AgentToolInvocationFilter(
             }
             else
             {
-                await next(context).ConfigureAwait(false);
+                try
+                {
+                    await next(context).ConfigureAwait(false);
+                }
+                catch (HttpOperationException exception) when (
+                    exception.StatusCode is HttpStatusCode.NotFound &&
+                    string.Equals(function.PluginName, "ProductionCalendar", StringComparison.OrdinalIgnoreCase) &&
+                    function.Name is "get-production-calendar-day")
+                {
+                    context.Result = new(function, "The production calendar has no data for this date (404).");
+                }
             }
 
             var resultText = context.Result.ToString();

@@ -60,8 +60,10 @@ internal enum AgentToolType
     Mcp
 }
 
-internal sealed record class AgentToolOption(string Name, AgentToolType Type, Uri Url)
+internal sealed record class AgentToolOption(string Name, AgentToolType Type, Uri? Url)
 {
+    public bool UseEmbeddedProductionCalendarSpecification { get; init; }
+
     // Base address of the API behind API Management. Used only by OpenAPI tools
     public Uri? BaseAddress { get; init; }
 

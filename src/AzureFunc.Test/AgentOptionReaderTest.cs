@@ -45,6 +45,38 @@ public static class AgentOptionReaderTest
         Assert.Equal("whisper", actual.Voice?.ModelId);
     }
 
+    [Theory]
+    [InlineData("https://apim.example/production-calendar/", "calendar-test-key")]
+    [InlineData(null, "calendar-test-key")]
+    [InlineData("https://apim.example/production-calendar/", null)]
+    public static void Read_ProductionCalendar_RequiresBaseAddressAndSubscriptionKey(string? baseAddress, string? key)
+    {
+        var actual = AgentOptionReader.Read(BuildConfiguration(new()
+        {
+            ["Agent:Tools:0:Name"] = "ProductionCalendar",
+            ["Agent:Tools:0:Type"] = "OpenApi",
+            ["Agent:Tools:0:BaseAddress"] = baseAddress,
+            ["Agent:Tools:0:SubscriptionKey"] = key,
+            ["Agent:Tools:0:IsOptional"] = "true",
+            ["Agent:Tools:0:NoConfirmationOperations:0"] = "get-production-calendar-day"
+        }));
+
+        if (baseAddress is null || key is null)
+        {
+            Assert.Empty(actual.Tools);
+            return;
+        }
+
+        var tool = Assert.Single(actual.Tools);
+        Assert.True(tool.UseEmbeddedProductionCalendarSpecification);
+        Assert.Null(tool.Url);
+        Assert.Null(tool.Audience);
+        Assert.Equal(new Uri(baseAddress), tool.BaseAddress);
+        Assert.Equal(key, tool.SubscriptionKey);
+        Assert.True(tool.IsOptional);
+        Assert.Equal(["get-production-calendar-day"], tool.NoConfirmationOperations);
+    }
+
     [Fact]
     public static void Read_ToolsAreConfigured_ExpectParsedTools()
     {

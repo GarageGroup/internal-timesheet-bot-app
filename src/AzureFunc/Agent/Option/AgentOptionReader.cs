@@ -171,7 +171,18 @@ internal static partial class AgentOptionReader
                 throw new InvalidOperationException($"Agent tool '{name}' type must be OpenApi or Mcp.");
             }
 
-            if (Uri.TryCreate(toolSection["Url"], UriKind.Absolute, out var url) is false)
+            var useEmbeddedSpecification = type is AgentToolType.OpenApi &&
+                string.Equals(name, "ProductionCalendar", StringComparison.OrdinalIgnoreCase);
+            var subscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace();
+            if (useEmbeddedSpecification &&
+                (toolSection["BaseAddress"].OrNullIfWhiteSpace() is null || subscriptionKey is null))
+            {
+                continue;
+            }
+
+            Uri? url = null;
+            if (useEmbeddedSpecification is false &&
+                Uri.TryCreate(toolSection["Url"], UriKind.Absolute, out url) is false)
             {
                 throw new InvalidOperationException($"Agent tool '{name}' Url must be an absolute URI.");
             }
@@ -195,9 +206,10 @@ internal static partial class AgentOptionReader
             tools.Add(
                 new(name, type, url)
                 {
+                    UseEmbeddedProductionCalendarSpecification = useEmbeddedSpecification,
                     BaseAddress = baseAddress,
                     Audience = toolSection["Audience"].OrNullIfWhiteSpace(),
-                    SubscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace(),
+                    SubscriptionKey = subscriptionKey,
                     SpecificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace(),
                     IsOptional = toolSection.GetValue("IsOptional", false),
                     AllowedOperations = toolSection.GetSection("AllowedOperations").Get<string[]>() ?? [],

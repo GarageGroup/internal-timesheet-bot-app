@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 using Xunit;
 
 namespace GarageGroup.Internal.Timesheet.Test;
@@ -80,6 +82,61 @@ public static class AgentToolLoaderTest
         Assert.Equal("https://apim.example/timesheet/timesheets?dateFrom=2026-11-23", apiRequest.Uri.AbsoluteUri);
         Assert.Equal("Bearer user-token", apiRequest.Authorization);
         Assert.Equal("subscription-key", apiRequest.SubscriptionKey);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "ShortenedDay")]
+    [InlineData(HttpStatusCode.NotFound, "The production calendar has no data for this date (404).")]
+    public static async Task LoadAsync_ProductionCalendar_ExpectSingleEmbeddedRead(HttpStatusCode status, string expected)
+    {
+        const string operation = "get-production-calendar-day";
+        var handler = new FakeHttpMessageHandler(_ => status is HttpStatusCode.OK
+            ? FakeHttpMessageHandler.Json(
+                """{"date":"2027-04-30","country":"RU","isWorkingDay":true,"dayType":"ShortenedDay","comment":"Synthetic comment"}""")
+            : FakeHttpMessageHandler.Json("""{"error":"Missing day"}""", status));
+        var tokenProvider = new FakeAgentUserTokenProvider("unused-token");
+        var loader = CreateLoader(handler, tokenProvider, new("ProductionCalendar", AgentToolType.OpenApi, null)
+        {
+            UseEmbeddedProductionCalendarSpecification = true,
+            BaseAddress = new("https://apim.example/production-calendar/"),
+            SubscriptionKey = "calendar-test-key",
+            IsOptional = true
+        });
+
+        await using var toolSet = await loader.LoadAsync(User, TestContext.Current.CancellationToken);
+
+        var plugin = Assert.Single(toolSet.Plugins);
+        var function = Assert.Single(plugin);
+        Assert.Equal(operation, function.Name);
+        Assert.Empty(handler.Requests);
+
+        var kernel = new Kernel();
+        kernel.Plugins.Add(plugin);
+        var filter = new AgentToolInvocationFilter(
+            new HashSet<string> { AgentToolInvocationFilter.GetKey(plugin.Name, operation) },
+            new HashSet<string>(),
+            new AgentEntityCache(),
+            User.TelegramUserId,
+            NullLogger.Instance);
+        var context = new AutoFunctionInvocationContext(
+            kernel, function, new FunctionResult(function), new ChatHistory(), new(AuthorRole.Assistant, string.Empty))
+        {
+            Arguments = new() { ["country"] = "RU", ["date"] = "2027-04-30" },
+            FunctionCount = 1
+        };
+
+        await filter.OnAutoFunctionInvocationAsync(
+            context,
+            async invocation => invocation.Result = await function.InvokeAsync(
+                kernel, invocation.Arguments, TestContext.Current.CancellationToken));
+
+        Assert.Contains(expected, context.Result.ToString());
+        Assert.Empty(tokenProvider.Requests);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("GET", request.Method);
+        Assert.Equal("https://apim.example/production-calendar/RU/2027-04-30", request.Uri.AbsoluteUri);
+        Assert.Equal("calendar-test-key", request.SubscriptionKey);
+        Assert.Null(request.Authorization);
     }
 
     [Fact]
