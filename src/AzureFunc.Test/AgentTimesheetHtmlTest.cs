@@ -322,7 +322,7 @@ public static class AgentTimesheetHtmlTest
     }
 
     [Fact]
-    public static void Restore_PartialListWithDailySummary_ExpectDailyTotal()
+    public static void Restore_PartialListWithDailySummary_ExpectBothResults()
     {
         const string data = """
             {"timesheets":[
@@ -339,7 +339,7 @@ public static class AgentTimesheetHtmlTest
         var actual = AgentTimesheetHtml.Restore(
             source, CreateSnapshot("2026-11-02", "2026-11-02", data));
 
-        Assert.Contains("<summary", actual);
+        Assert.Contains("""<row hours="1.5" date="2026-11-02"></row>""", actual);
     }
 
     [Fact]
