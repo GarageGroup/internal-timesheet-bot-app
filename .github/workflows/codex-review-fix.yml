@@ -26,8 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: read
-      issues: write
+      pull-requests: write # Reserve the one attempt on the target PR only.
     outputs:
       reserved: ${{ steps.reserve.outputs.reserved }}
     steps:
@@ -52,12 +51,11 @@ jobs:
             echo 'No eligible current-head inline findings; nothing to fix'
             exit 0
           fi
-          if ! gh label list --repo "$GITHUB_REPOSITORY" --search agent-autofix-used --json name |
-            jq -e 'any(.[]; .name == "agent-autofix-used")' >/dev/null; then
-            gh label create agent-autofix-used --repo "$GITHUB_REPOSITORY" --color BFDADC \
-              --description "The single opt-in Codex review fix attempt has been reserved."
-          fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=agent-autofix-used' >/dev/null
+          echo 'Checking that the reservation label has been created'
+          gh api "repos/$GITHUB_REPOSITORY/labels/agent-autofix-used" >/dev/null
+          echo 'Reserving this PR before invoking the model'
+          jq -nc '{labels:["agent-autofix-used"]}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --input - >/dev/null
           echo 'reserved=true' >> "$GITHUB_OUTPUT"
 
   propose:
