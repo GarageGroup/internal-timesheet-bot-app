@@ -108,6 +108,7 @@ jobs:
           VARS_JSON: ${{ toJSON(vars) }}
           AGENT_TOKEN_ENCRYPTION_KEY: ${{ secrets.AGENT_TOKEN_ENCRYPTION_KEY }}
           TIMESHEET_SWAGGER_SUBSCRIPTION_KEY: ${{ secrets.TIMESHEET_SWAGGER_SUBSCRIPTION_KEY }}
+          PRODUCTION_CALENDAR_SUBSCRIPTION_KEY: ${{ secrets.PRODUCTION_CALENDAR_SUBSCRIPTION_KEY }}
         with:
           inlineScript: |
             if [[ -f .infra/scripts/update-function-app-settings.sh ]]; then
