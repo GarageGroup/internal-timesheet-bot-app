@@ -171,28 +171,13 @@ internal static partial class AgentOptionReader
                 throw new InvalidOperationException($"Agent tool '{name}' type must be OpenApi or Mcp.");
             }
 
-            var useEmbeddedSpecification = type is AgentToolType.OpenApi &&
-                string.Equals(name, AgentToolOption.ProductionCalendarName, StringComparison.OrdinalIgnoreCase);
-            var subscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace();
-            var baseAddressText = toolSection["BaseAddress"];
-            if (useEmbeddedSpecification && string.IsNullOrWhiteSpace(baseAddressText) && subscriptionKey is null)
-            {
-                continue;
-            }
-
-            if (useEmbeddedSpecification && subscriptionKey is null)
-            {
-                throw new InvalidOperationException($"Agent tool '{name}' SubscriptionKey must be specified.");
-            }
-
-            Uri? url = null;
-            if (useEmbeddedSpecification is false &&
-                Uri.TryCreate(toolSection["Url"], UriKind.Absolute, out url) is false)
+            if (Uri.TryCreate(toolSection["Url"], UriKind.Absolute, out var url) is false)
             {
                 throw new InvalidOperationException($"Agent tool '{name}' Url must be an absolute URI.");
             }
 
             Uri? baseAddress = null;
+            var baseAddressText = toolSection["BaseAddress"];
 
             if (string.IsNullOrWhiteSpace(baseAddressText) is false &&
                 Uri.TryCreate(baseAddressText, UriKind.Absolute, out baseAddress) is false)
@@ -210,16 +195,14 @@ internal static partial class AgentOptionReader
             tools.Add(
                 new(name, type, url)
                 {
-                    UseEmbeddedProductionCalendarSpecification = useEmbeddedSpecification,
                     BaseAddress = baseAddress,
                     Audience = toolSection["Audience"].OrNullIfWhiteSpace(),
-                    SubscriptionKey = subscriptionKey,
+                    SubscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace(),
                     SpecificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace(),
                     IsOptional = toolSection.GetValue("IsOptional", false),
                     AllowedOperations = toolSection.GetSection("AllowedOperations").Get<string[]>() ?? [],
                     ExcludedOperations = toolSection.GetSection("ExcludedOperations").Get<string[]>() ?? [],
-                    NoConfirmationOperations = toolSection.GetSection("NoConfirmationOperations").Get<string[]>()
-                        ?? (useEmbeddedSpecification ? [AgentToolOption.ProductionCalendarReadOperation] : []),
+                    NoConfirmationOperations = toolSection.GetSection("NoConfirmationOperations").Get<string[]>() ?? [],
                     UserSettingsOperations = toolSection.GetSection("UserSettingsOperations").Get<string[]>() ?? []
                 });
         }

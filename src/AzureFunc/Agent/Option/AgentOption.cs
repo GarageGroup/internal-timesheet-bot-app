@@ -60,14 +60,13 @@ internal enum AgentToolType
     Mcp
 }
 
-internal sealed record class AgentToolOption(string Name, AgentToolType Type, Uri? Url)
+internal sealed record class AgentToolOption(string Name, AgentToolType Type, Uri Url)
 {
+    // The name of the production calendar tool and its operation that reads one day.
+    // The bot answers by itself when this operation reports that the calendar has no data for the day
     public const string ProductionCalendarName = "ProductionCalendar";
 
     public const string ProductionCalendarReadOperation = "get-production-calendar-day";
-
-    // Use the production calendar OpenAPI specification embedded in the assembly
-    public bool UseEmbeddedProductionCalendarSpecification { get; init; }
 
     // Base address of the API behind API Management. Used only by OpenAPI tools
     public Uri? BaseAddress { get; init; }

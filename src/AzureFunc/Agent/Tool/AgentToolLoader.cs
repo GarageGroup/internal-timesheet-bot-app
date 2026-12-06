@@ -5,8 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Resources;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -19,9 +17,6 @@ namespace GarageGroup.Internal.Timesheet;
 internal sealed class AgentToolLoader : IAgentToolLoader
 {
     private const string SubscriptionKeyHeaderName = "Ocp-Apim-Subscription-Key";
-
-    private static readonly ResourceManager ProductionCalendarSpecification = new(
-        $"GarageGroup.Internal.Timesheet.Resources.{AgentToolOption.ProductionCalendarName}Specification", typeof(AgentToolLoader).Assembly);
 
     private static readonly TimeSpan SpecificationTtl = TimeSpan.FromMinutes(10);
 
@@ -176,7 +171,7 @@ internal sealed class AgentToolLoader : IAgentToolLoader
         var transport = new HttpClientTransport(
             new()
             {
-                Endpoint = tool.Url ?? throw new InvalidOperationException("An MCP endpoint is required."),
+                Endpoint = tool.Url,
                 Name = tool.Name,
                 AdditionalHeaders = headers
             },
@@ -205,13 +200,6 @@ internal sealed class AgentToolLoader : IAgentToolLoader
 
     private async ValueTask<byte[]> GetSpecificationAsync(AgentToolOption tool, CancellationToken cancellationToken)
     {
-        if (tool.UseEmbeddedProductionCalendarSpecification)
-        {
-            var specification = ProductionCalendarSpecification.GetString("OpenApi")
-                ?? throw new InvalidOperationException("The embedded production calendar specification is missing.");
-            return Encoding.UTF8.GetBytes(specification);
-        }
-
         var now = timeProvider.GetUtcNow();
         if (specifications.TryGetValue(tool.Name, out var cached) && cached.ExpiresAt > now)
         {

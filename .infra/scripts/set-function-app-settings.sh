@@ -117,8 +117,9 @@ if [[ -n "${CALENDAR_MCP_URL:-}" ]]; then
 fi
 
 # The production calendar is an optional third tool: an environment without PRODUCTION_CALENDAR_PATH has none.
-# It answers whether a day is a working day. The bot takes the OpenAPI specification from its own package,
-# so there is no specification address, and calls the API with its own subscription key, without a user token.
+# It answers whether a day or the days of a period are working days. Its OpenAPI specification is published by the shared
+# Swagger API, like the Timesheet one, and is read with the same key. The API itself is called with the subscription key
+# of the bot, without a user token.
 # The index is fixed: the bot reads the tools in order and a gap left by an absent Outlook calendar is harmless.
 if [[ -n "${PRODUCTION_CALENDAR_PATH:-}" ]]; then
   [[ -n "${PRODUCTION_CALENDAR_SUBSCRIPTION_KEY:-}" ]] ||
@@ -128,11 +129,23 @@ if [[ -n "${PRODUCTION_CALENDAR_PATH:-}" ]]; then
   agent_settings+=(
     'Agent__Tools__2__Name=ProductionCalendar'
     'Agent__Tools__2__Type=OpenApi'
+    "Agent__Tools__2__Url=${shared_apim_address}/swagger/production-calendar/swagger.json"
     "Agent__Tools__2__BaseAddress=${shared_apim_address}/${production_calendar_path%/}/"
     "Agent__Tools__2__SubscriptionKey=$PRODUCTION_CALENDAR_SUBSCRIPTION_KEY"
+    "Agent__Tools__2__SpecificationSubscriptionKey=$TIMESHEET_SWAGGER_SUBSCRIPTION_KEY"
     # When the production calendar is not available the bot keeps working without it
     'Agent__Tools__2__IsOptional=true'
   )
+
+  # The model gets only the operations that read the calendar, and they run right away. The operation that rewrites
+  # a year and any operation added to the API later stay hidden from the model
+  production_calendar_operations=(get-production-calendar-day get-production-calendar-days)
+  for index in "${!production_calendar_operations[@]}"; do
+    agent_settings+=(
+      "Agent__Tools__2__AllowedOperations__${index}=${production_calendar_operations[$index]}"
+      "Agent__Tools__2__NoConfirmationOperations__${index}=${production_calendar_operations[$index]}"
+    )
+  done
 fi
 
 # Operation lists are stored as indexed settings, so a shorter or removed list would leave stale entries behind.
