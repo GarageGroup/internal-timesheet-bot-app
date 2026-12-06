@@ -59,6 +59,7 @@ public static class AgentMeetingHtmlTest
     [InlineData("A, B, C, D, E", "A, B, C, D, E")]
     [InlineData("A, B, C, D, E, F", "A, B, C, D, E и ещё 1")]
     [InlineData("A, B, C, D, E, F, G", "A, B, C, D, E и ещё 2")]
+    [InlineData(" A, , B, C, D, E, F, ", "A, B, C, D, E и ещё 1")]
     public static void ShortenPeople_ExpectFirstFiveAndTheRestCounted(string people, string expected)
         =>
         Assert.Equal(expected, AgentMeetingHtml.ShortenPeople(people, Labels));
