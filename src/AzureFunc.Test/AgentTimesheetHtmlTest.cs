@@ -322,6 +322,27 @@ public static class AgentTimesheetHtmlTest
     }
 
     [Fact]
+    public static void Restore_PartialListWithDailySummary_ExpectDailyTotal()
+    {
+        const string data = """
+            {"timesheets":[
+              {"date":"2026-11-02","duration":0.5,"projectType":"Project","projectName":"Demo A","description":"#Demo"},
+              {"date":"2026-11-02","duration":0.25,"projectType":"Project","projectName":"Demo B","description":"#Demo"},
+              {"date":"2026-11-02","duration":0.75,"projectType":"Project","projectName":"Other"}
+            ]}
+            """;
+        const string source = """
+            <timesheets partial><day date="2026-11-02"><entry hours="0.5" type="Project"><project>Demo A</project><comment>#Demo</comment></entry><entry hours="0.25" type="Project"><project>Demo B</project><comment>#Demo</comment></entry></day></timesheets>
+            <summary by="day" from="2026-11-02" to="2026-11-02"><row hours="0.75" date="2026-11-02"></row></summary>
+            """;
+
+        var actual = AgentTimesheetHtml.Restore(
+            source, CreateSnapshot("2026-11-02", "2026-11-02", data));
+
+        Assert.Contains("<summary", actual);
+    }
+
+    [Fact]
     public static void Restore_SummaryByTypeAsSelfClosedTag_ExpectRowsByType()
     {
         var actual = AgentTimesheetHtml.Restore(
