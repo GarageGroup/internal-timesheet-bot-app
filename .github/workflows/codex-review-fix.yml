@@ -125,7 +125,7 @@ jobs:
           prompt-file: ${{ runner.temp }}/autofix-task.md
           sandbox: workspace-write
           safety-strategy: drop-sudo
-          allow-bots: 'coderabbitai[bot]'
+          allow-bot-users: 'coderabbitai[bot]'
           codex-args: '["--ephemeral"]'
       - name: Export a patch without publishing from the model job
         run: |
