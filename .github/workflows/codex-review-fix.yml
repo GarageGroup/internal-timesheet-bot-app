@@ -1,11 +1,9 @@
-name: Codex one-pass review fixes
+name: Codex review fix (manual)
 on:
-  pull_request_review:
-    types: [submitted]
   workflow_dispatch:
     inputs:
       comment_url:
-        description: GitHub URL of an unresolved CodeRabbit inline comment
+        description: URL of an unresolved inline comment from a human reviewer or CodeRabbit
         required: true
         type: string
       allow_outdated:
@@ -15,111 +13,82 @@ on:
 
 permissions: {}
 concurrency:
-  group: codex-review-fix-${{ github.event.pull_request.number || vars.CODEX_AUTOFIX_PR }}
+  group: codex-review-fix-${{ vars.CODEX_AUTOFIX_PR }}
   cancel-in-progress: false
 
 jobs:
-  reserve:
+  validate:
     if: >-
       github.repository == 'GarageGroup/internal-timesheet-bot-app' &&
       vars.CODEX_AUTOFIX_ENABLED == 'true' &&
-      (
-        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-         github.actor == 'pmosk' && github.triggering_actor == 'pmosk') ||
-        (github.event_name == 'pull_request_review' &&
-         format('{0}', github.event.pull_request.number) == vars.CODEX_AUTOFIX_PR &&
-         github.event.review.user.login == 'coderabbitai[bot]' &&
-         github.event.review.user.id == 136622811 &&
-         github.event.review.user.type == 'Bot' &&
-         github.event.review.commit_id == github.event.pull_request.head.sha)
-      )
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      github.actor == 'pmosk' &&
+      github.triggering_actor == 'pmosk'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: write # Reserve the one attempt on the target PR only.
+      pull-requests: read
     outputs:
-      reserved: ${{ steps.reserve.outputs.reserved }}
-      pr: ${{ steps.reserve.outputs.pr }}
-      sha: ${{ steps.reserve.outputs.sha }}
-      branch: ${{ steps.reserve.outputs.branch }}
-      comment_id: ${{ steps.reserve.outputs.comment_id }}
+      eligible: ${{ steps.validate.outputs.eligible }}
+      pr: ${{ steps.validate.outputs.pr }}
+      sha: ${{ steps.validate.outputs.sha }}
+      branch: ${{ steps.validate.outputs.branch }}
+      comment_id: ${{ steps.validate.outputs.comment_id }}
     steps:
-      - name: Verify finding and reserve the one attempt
-        id: reserve
+      - name: Verify the selected review comment
+        id: validate
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_PR: ${{ vars.CODEX_AUTOFIX_PR }}
-          EVENT_PR: ${{ github.event.pull_request.number }}
-          REVIEW: ${{ github.event.review.id }}
-          EVENT_SHA: ${{ github.event.pull_request.head.sha }}
           COMMENT_URL: ${{ inputs.comment_url }}
           ALLOW_OUTDATED: ${{ inputs.allow_outdated }}
         run: |
-          comment_id=
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$COMMENT_URL" =~ ^https://github\.com/GarageGroup/internal-timesheet-bot-app/pull/([1-9][0-9]*)#discussion_r([1-9][0-9]*)$ ]] ||
-              { echo "::error::Paste a link to a CodeRabbit inline comment on the pilot PR."; exit 1; }
-            pr="${BASH_REMATCH[1]}"
-            comment_id="${BASH_REMATCH[2]}"
-          else
-            pr="$EVENT_PR"
-            [[ "$REVIEW" =~ ^[1-9][0-9]*$ ]]
-          fi
-          [[ "$pr" =~ ^[1-9][0-9]*$ && "$pr" == "$TARGET_PR" ]]
+          [[ "$COMMENT_URL" =~ ^https://github\.com/GarageGroup/internal-timesheet-bot-app/pull/([1-9][0-9]*)#discussion_r([1-9][0-9]*)$ ]] ||
+            { echo "::error::Paste a GitHub inline review comment link from the pilot PR."; exit 1; }
+          pr="${BASH_REMATCH[1]}"
+          comment_id="${BASH_REMATCH[2]}"
+          [[ "$pr" == "$TARGET_PR" ]] ||
+            { echo "::error::This PR is outside the pilot."; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" > "$RUNNER_TEMP/target-pr.json"
           if ! jq -e --arg repo "$GITHUB_REPOSITORY" '
-            .state == "open" and .draft and .head.repo.full_name == $repo and .base.ref == "main" and
-            (.head.ref | startswith("codex/")) and any(.labels[]; .name == "agent-autofix") and
-            (any(.labels[]; .name == "agent-autofix-used") | not)
+            .state == "open" and .head.repo.full_name == $repo and .base.ref == "main" and
+            (.head.ref | startswith("codex/")) and any(.labels[]; .name == "agent-autofix")
           ' "$RUNNER_TEMP/target-pr.json" >/dev/null; then
-            echo 'PR is not opted in, no longer a draft, or already used its single attempt.'
-            exit 0
+            echo 'PR is closed, not opted in, or its branch is outside the pilot.'
+            exit 1
           fi
           sha="$(jq -er '.head.sha' "$RUNNER_TEMP/target-pr.json")"
           branch="$(jq -er '.head.ref' "$RUNNER_TEMP/target-pr.json")"
           [[ "$sha" =~ ^[a-f0-9]{40}$ && "$branch" =~ ^codex/[a-zA-Z0-9_/-]+$ ]]
           git check-ref-format "refs/heads/$branch"
 
-          if [[ -n "$comment_id" ]]; then
-            gh api "repos/$GITHUB_REPOSITORY/pulls/comments/$comment_id" > "$RUNNER_TEMP/replay-comment.json"
-            jq -e --arg pr "$pr" --arg repo "$GITHUB_REPOSITORY" '
-              .user.id == 136622811 and .user.login == "coderabbitai[bot]" and .user.type == "Bot" and
-              .path == "src/AzureFunc.Test/AgentTimesheetHtmlTest.cs" and
-              .pull_request_url == ("https://api.github.com/repos/" + $repo + "/pulls/" + $pr) and
-              ((.body // "") | length > 0)
-            ' "$RUNNER_TEMP/replay-comment.json" >/dev/null
-            node_id="$(jq -er '.node_id' "$RUNNER_TEMP/replay-comment.json")"
-            gh api graphql --paginate --slurp -F number="$pr" -f query='query($number:Int!, $endCursor:String){
-              repository(owner:"GarageGroup", name:"internal-timesheet-bot-app"){
-                pullRequest(number:$number){reviewThreads(first:50,after:$endCursor){
-                  pageInfo{hasNextPage endCursor}
-                  nodes{isResolved isOutdated comments(first:100){nodes{id}}}
-                }}
-              }
-            }' > "$RUNNER_TEMP/replay-threads.json"
-            jq -e --arg node "$node_id" --arg allow "$ALLOW_OUTDATED" '
-              [.[].data.repository.pullRequest.reviewThreads.nodes[] |
-               select(any(.comments.nodes[]; .id == $node))] |
-              length == 1 and (.[0] | (.isResolved == false and (.isOutdated == false or $allow == "true")))
-            ' "$RUNNER_TEMP/replay-threads.json" >/dev/null ||
-              { echo "::error::Comment is resolved, not found, or marked outdated without explicit opt-in."; exit 1; }
-          else
-            [[ "$sha" == "$EVENT_SHA" ]] || exit 0
-            gh api "repos/$GITHUB_REPOSITORY/pulls/$pr/reviews/$REVIEW/comments" --paginate --slurp > "$RUNNER_TEMP/comments.json"
-            if ! jq -e --arg sha "$sha" 'flatten | any(.[]; .user.id == 136622811 and .commit_id == $sha and
-              .path == "src/AzureFunc.Test/AgentTimesheetHtmlTest.cs" and ((.body // "") | length > 0))' \
-              "$RUNNER_TEMP/comments.json" >/dev/null; then
-              echo 'No eligible current-head inline findings; nothing to fix.'
-              exit 0
-            fi
-          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/comments/$comment_id" > "$RUNNER_TEMP/replay-comment.json"
+          jq -e --arg pr "$pr" --arg repo "$GITHUB_REPOSITORY" '
+            (.user.type == "User" or (.user.id == 136622811 and .user.login == "coderabbitai[bot]" and .user.type == "Bot")) and
+            .path == "src/AzureFunc.Test/AgentTimesheetHtmlTest.cs" and
+            .pull_request_url == ("https://api.github.com/repos/" + $repo + "/pulls/" + $pr) and
+            ((.body // "") | length > 0)
+          ' "$RUNNER_TEMP/replay-comment.json" >/dev/null
+          node_id="$(jq -er '.node_id' "$RUNNER_TEMP/replay-comment.json")"
+          gh api graphql --paginate --slurp -F number="$pr" -f query='query($number:Int!, $endCursor:String){
+            repository(owner:"GarageGroup", name:"internal-timesheet-bot-app"){
+              pullRequest(number:$number){reviewThreads(first:50,after:$endCursor){
+                pageInfo{hasNextPage endCursor}
+                nodes{isResolved isOutdated comments(first:100){nodes{id}}}
+              }}
+            }
+          }' > "$RUNNER_TEMP/replay-threads.json"
+          jq -e --arg node "$node_id" --arg allow "$ALLOW_OUTDATED" '
+            [.[].data.repository.pullRequest.reviewThreads.nodes[] |
+             select(any(.comments.nodes[]; .id == $node))] |
+            length == 1 and (.[0] | (.isResolved == false and (.isOutdated == false or $allow == "true")))
+          ' "$RUNNER_TEMP/replay-threads.json" >/dev/null ||
+            { echo "::error::Comment is resolved, not found, or marked outdated without explicit opt-in."; exit 1; }
 
-          echo 'Reserving this PR before invoking the model'
-          gh api "repos/$GITHUB_REPOSITORY/labels/agent-autofix-used" >/dev/null
-          jq -nc '{labels:["agent-autofix-used"]}' |
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$pr/labels" --input - >/dev/null
           {
-            echo 'reserved=true'
+            echo 'eligible=true'
             echo "pr=$pr"
             echo "sha=$sha"
             echo "branch=$branch"
@@ -127,8 +96,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   propose:
-    needs: reserve
-    if: needs.reserve.outputs.reserved == 'true'
+    needs: validate
+    if: needs.validate.outputs.eligible == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -138,15 +107,13 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.reserve.outputs.sha }}
+          ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
       - name: Prepare an isolated fix request
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.reserve.outputs.pr }}
-          REVIEW: ${{ github.event.review.id }}
-          COMMENT_ID: ${{ needs.reserve.outputs.comment_id }}
-          HEAD_SHA: ${{ needs.reserve.outputs.sha }}
+          PR: ${{ needs.validate.outputs.pr }}
+          COMMENT_ID: ${{ needs.validate.outputs.comment_id }}
           ISSUE: ${{ vars.CODEX_AUTOFIX_ISSUE }}
           ENDPOINT: ${{ vars.AZURE_OPENAI_RESPONSES_ENDPOINT }}
           DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
@@ -155,33 +122,24 @@ jobs:
           [[ "$ENDPOINT" =~ ^https://[a-zA-Z0-9-]+\.(openai\.azure\.com|cognitiveservices\.azure\.com)/openai/v1/responses$ ]]
           [[ "$DEPLOYMENT" =~ ^[a-zA-Z0-9_.-]{1,128}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/autofix-issue.json"
-          if [[ -n "$COMMENT_ID" ]]; then
-            [[ "$COMMENT_ID" =~ ^[1-9][0-9]*$ ]]
-            gh api "repos/$GITHUB_REPOSITORY/pulls/comments/$COMMENT_ID" |
-              jq -e --arg repo "$GITHUB_REPOSITORY" --arg pr "$PR" '
-                select(.user.id == 136622811 and .path == "src/AzureFunc.Test/AgentTimesheetHtmlTest.cs" and
-                  .pull_request_url == ("https://api.github.com/repos/" + $repo + "/pulls/" + $pr)) | [[.]]
-              ' > "$RUNNER_TEMP/autofix-comments.json"
-          else
-            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews/$REVIEW/comments" --paginate --slurp > "$RUNNER_TEMP/autofix-comments.json"
-          fi
+          [[ "$COMMENT_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/pulls/comments/$COMMENT_ID" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg pr "$PR" '
+              select((.user.type == "User" or (.user.id == 136622811 and .user.login == "coderabbitai[bot]" and .user.type == "Bot")) and
+                .path == "src/AzureFunc.Test/AgentTimesheetHtmlTest.cs" and
+                .pull_request_url == ("https://api.github.com/repos/" + $repo + "/pulls/" + $pr) and
+                ((.body // "") | length > 0))
+            ' > "$RUNNER_TEMP/autofix-comment.json"
           python3 - <<'PY'
           import json, os, pathlib, re
           p = pathlib.Path(os.environ["RUNNER_TEMP"])
           issue = json.loads((p / "autofix-issue.json").read_text())
           assert "pull_request" not in issue
-          pages = json.loads((p / "autofix-comments.json").read_text())
+          comment = json.loads((p / "autofix-comment.json").read_text())
           def excerpt(s, limit):
               return re.sub(r"<!--.*?-->", "", s or "", flags=re.S)[:limit]
-          findings = [
-              {"line": c.get("line"), "feedback": excerpt(c["body"], 2500)}
-              for page in pages for c in page
-              if c["user"]["id"] == 136622811 and (os.environ.get("COMMENT_ID") or c["commit_id"] == os.environ["HEAD_SHA"])
-              and c["path"] == "src/AzureFunc.Test/AgentTimesheetHtmlTest.cs" and c.get("body")
-          ][:3]
-          if not findings:
-              raise SystemExit("No eligible findings")
-          data = {"issue": issue["number"], "criteria": excerpt(issue.get("body"), 6000), "findings": findings}
+          finding = {"line": comment.get("line"), "feedback": excerpt(comment["body"], 2500)}
+          data = {"issue": issue["number"], "criteria": excerpt(issue.get("body"), 6000), "finding": finding}
           (p / "autofix-task.md").write_text(
               "Recheck the finding on the CURRENT checkout: it may refer to an older diff. "
               "Keep currently correct assertions. Fix only material test defects in src/AzureFunc.Test/AgentTimesheetHtmlTest.cs, "
@@ -202,7 +160,6 @@ jobs:
           prompt-file: ${{ runner.temp }}/autofix-task.md
           sandbox: workspace-write
           safety-strategy: drop-sudo
-          allow-bot-users: 'coderabbitai[bot]'
           codex-args: '["--ephemeral"]'
       - name: Export a patch without publishing from the model job
         run: |
@@ -216,8 +173,8 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  update-draft:
-    needs: [reserve, propose]
+  update-pr-branch:
+    needs: [validate, propose]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -227,18 +184,18 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.reserve.outputs.sha }}
+          ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: review-fix-patch
           path: ${{ runner.temp }}/review-fix-patch
-      - name: Validate patch and update only the original, unchanged draft branch
+      - name: Validate patch and update only the original, unchanged PR branch
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.reserve.outputs.pr }}
-          BRANCH: ${{ needs.reserve.outputs.branch }}
-          HEAD_SHA: ${{ needs.reserve.outputs.sha }}
+          PR: ${{ needs.validate.outputs.pr }}
+          BRANCH: ${{ needs.validate.outputs.branch }}
+          HEAD_SHA: ${{ needs.validate.outputs.sha }}
         run: |
           [[ "$PR" =~ ^[1-9][0-9]*$ && "$BRANCH" =~ ^codex/[a-zA-Z0-9_/-]+$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
           git check-ref-format "refs/heads/$BRANCH"
@@ -260,14 +217,14 @@ jobs:
               raise SystemExit("Only regular-file edits are allowed")
           PY
           git diff --cached --check
-          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state,isDraft,headRefName,headRefOid,labels |
+          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,labels |
             jq -e --arg sha "$HEAD_SHA" --arg branch "$BRANCH" '
-              .state == "OPEN" and .isDraft and .headRefName == $branch and .headRefOid == $sha and
-              any(.labels[]; .name == "agent-autofix") and any(.labels[]; .name == "agent-autofix-used")' >/dev/null
+              .state == "OPEN" and .headRefName == $branch and .headRefOid == $sha and
+              any(.labels[]; .name == "agent-autofix")' >/dev/null
           git -c core.hooksPath=/dev/null -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
-            commit -m "Address in-scope CodeRabbit test feedback"
+            commit -m "Address selected PR review feedback"
           git merge-base --is-ancestor "$HEAD_SHA" HEAD
           gh auth setup-git --hostname github.com
           git -c core.hooksPath=/dev/null push \
             --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" origin "HEAD:refs/heads/$BRANCH"
-          echo 'Updated the existing draft. No PR approval, merge or deployment.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Updated the existing PR branch. No PR approval, merge or deployment.' >> "$GITHUB_STEP_SUMMARY"
