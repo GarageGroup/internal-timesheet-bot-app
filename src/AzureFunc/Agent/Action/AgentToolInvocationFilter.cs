@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.SemanticKernel;
@@ -120,7 +121,7 @@ internal sealed class AgentToolInvocationFilter(
             }
 
             var resultText = context.Result.ToString();
-            entityCache.Remember(telegramUserId, resultText);
+            await entityCache.RememberAsync(telegramUserId, resultText, context.CancellationToken).ConfigureAwait(false);
 
             if (IsEmptyProjectSearch(function, resultText))
             {
@@ -151,12 +152,19 @@ internal sealed class AgentToolInvocationFilter(
 
         await LoadMeetingAsync(context, arguments).ConfigureAwait(false);
 
+        var previewArguments = new List<AgentActionArgument>(arguments.Count);
+        foreach (var argument in arguments)
+        {
+            previewArguments.Add(
+                await CreateArgumentAsync(argument.Key, argument.Value, context.CancellationToken).ConfigureAwait(false));
+        }
+
         capturedCalls.Add(
             new(
                 ToolName: function.PluginName.OrEmpty(),
                 FunctionName: function.Name,
                 ArgumentsJson: JsonSerializer.Serialize(arguments),
-                Arguments: [.. arguments.Select(argument => CreateArgument(argument.Key, argument.Value))]));
+                Arguments: [.. previewArguments]));
 
         context.Result = new(function, PreparedResult);
 
@@ -245,7 +253,7 @@ internal sealed class AgentToolInvocationFilter(
             }
 
             var result = await getMeeting.InvokeAsync(context.Kernel, getArguments, context.CancellationToken).ConfigureAwait(false);
-            entityCache.Remember(telegramUserId, result.ToString());
+            await entityCache.RememberAsync(telegramUserId, result.ToString(), context.CancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -287,7 +295,7 @@ internal sealed class AgentToolInvocationFilter(
                 return searchResultText;
             }
 
-            entityCache.Remember(telegramUserId, projectsText);
+            await entityCache.RememberAsync(telegramUserId, projectsText, context.CancellationToken).ConfigureAwait(false);
             areUserProjectsAdded = true;
 
             return searchResultText + "\n" + EmptySearchNote + projectsText;
@@ -400,24 +408,33 @@ internal sealed class AgentToolInvocationFilter(
             _ => value.GetRawText()
         };
 
-    private AgentActionArgument CreateArgument(string name, JsonElement value)
+    private async ValueTask<AgentActionArgument> CreateArgumentAsync(string name, JsonElement value, CancellationToken cancellationToken)
     {
         var text = FormatArgumentValue(value);
 
-        var entity = value.ValueKind is JsonValueKind.String ? entityCache.Find(telegramUserId, text) : null;
+        var entity = value.ValueKind is JsonValueKind.String
+            ? await entityCache.FindAsync(telegramUserId, text, cancellationToken).ConfigureAwait(false)
+            : null;
 
         // In a list, such as the addresses of attendees, every known item is shown by its name
         var display = entity?.Display;
         if (value.ValueKind is JsonValueKind.Array && value.EnumerateArray().All(static item => item.ValueKind is JsonValueKind.String))
         {
             var items = value.EnumerateArray().Select(static item => item.GetString().OrEmpty()).ToArray();
-            var names = items.Select(item => entityCache.FindDisplay(telegramUserId, item) ?? item).ToArray();
+            var names = new string[items.Length];
+
+            for (var index = 0; index < items.Length; index++)
+            {
+                names[index] = await entityCache.FindDisplayAsync(telegramUserId, items[index], cancellationToken).ConfigureAwait(false)
+                    ?? items[index];
+            }
 
             display = names.SequenceEqual(items) ? null : string.Join(", ", names);
         }
 
         // The named time zone of a meeting carries the time zone of the user: the preview shows the time of the user
-        if (name is "timeZone" && entityCache.FindUserTimeZone(telegramUserId) is { Length: > 0 } userTimeZone)
+        if (name is "timeZone" &&
+            await entityCache.FindUserTimeZoneAsync(telegramUserId, cancellationToken).ConfigureAwait(false) is { Length: > 0 } userTimeZone)
         {
             return new(name, text) { Details = [new(AgentMeetingPreview.UserTimeZoneDetailName, userTimeZone)] };
         }

@@ -63,6 +63,8 @@ internal sealed record class AgentStorageOption(string ConnectionString, string 
     public string ActionTableName { get; init; } = "TimesheetBotAgentAction";
 
     public string UserRuleTableName { get; init; } = "TimesheetBotAgentUserRule";
+
+    public string EntityTableName { get; init; } = "TimesheetBotAgentEntity";
 }
 
 internal enum AgentToolType

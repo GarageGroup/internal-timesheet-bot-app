@@ -187,7 +187,9 @@ partial class ApplicationHost
                 new TableClient(option.Storage.ConnectionString, option.Storage.ConversationTableName), timeProvider),
             actionStore: new TableAgentActionStore(
                 new TableClient(option.Storage.ConnectionString, option.Storage.ActionTableName)),
-            entityCache: new AgentEntityCache(),
+            entityCache: new AgentEntityCache(
+                new TableAgentEntityStore(new TableClient(option.Storage.ConnectionString, option.Storage.EntityTableName)),
+                serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentEntityCache>()),
             promptProvider: new(CreatePromptSource(option, serviceProvider, timeProvider), option.Message.TimeZone, timeProvider, new PackagedAgentRulesSource()),
             option: new(option.Message, noConfirmationFunctions, option.Message.ActionTtl)
             {
