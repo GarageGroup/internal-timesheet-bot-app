@@ -210,6 +210,43 @@ public static class AgentOptionReaderTest
         _ = Assert.Throws<InvalidOperationException>(() => AgentOptionReader.Read(BuildConfiguration(settings)));
     }
 
+    [Fact]
+    public static void Read_HealthIsConfigured_ExpectTimesheetHealthAddressAndKey()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Agent:Health:TimesheetUrl"] = "https://apim.example/health/timesheet",
+            ["Agent:Health:SubscriptionKey"] = "health-key"
+        };
+
+        var actual = AgentOptionReader.Read(BuildConfiguration(settings));
+
+        Assert.Equal("https://apim.example/health/timesheet", actual.Health.TimesheetUrl?.AbsoluteUri);
+        Assert.Equal("health-key", actual.Health.SubscriptionKey);
+    }
+
+    [Fact]
+    public static void Read_HealthIsNotConfigured_ExpectNoTimesheetHealthAddress()
+    {
+        var actual = AgentOptionReader.Read(BuildConfiguration([]));
+
+        Assert.Null(actual.Health.TimesheetUrl);
+        Assert.Null(actual.Health.SubscriptionKey);
+    }
+
+    [Theory]
+    [InlineData("health/timesheet")]
+    [InlineData("http://apim.example/health/timesheet")]
+    public static void Read_HealthAddressIsNotAbsoluteHttps_ExpectException(string url)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Agent:Health:TimesheetUrl"] = url
+        };
+
+        _ = Assert.Throws<InvalidOperationException>(() => AgentOptionReader.Read(BuildConfiguration(settings)));
+    }
+
     // The chat model settings are always required, so every configuration starts from them
     private static IConfiguration BuildConfiguration(Dictionary<string, string?> settings)
     {

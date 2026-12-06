@@ -71,6 +71,17 @@ agent_settings=(
   "Agent__Tools__0__SpecificationSubscriptionKey=$TIMESHEET_SWAGGER_SUBSCRIPTION_KEY"
 )
 
+# The health check of the bot also asks the health check of the Timesheet API, published by the shared Health Check API.
+# Without the key the bot does not check the Timesheet API; the other checks still work.
+if [[ -n "${TIMESHEET_HEALTH_SUBSCRIPTION_KEY:-}" ]]; then
+  agent_settings+=(
+    "Agent__Health__TimesheetUrl=${shared_apim_address}/health/${TIMESHEET_HEALTH_NAME:-timesheet}"
+    "Agent__Health__SubscriptionKey=$TIMESHEET_HEALTH_SUBSCRIPTION_KEY"
+  )
+else
+  echo '::warning::TIMESHEET_HEALTH_SUBSCRIPTION_KEY is not set: the health check of the bot does not check the Timesheet API.'
+fi
+
 # The prompt blob lives in the storage account of the Function App. The names match publish-agent-prompt.sh.
 agent_settings+=(
   "Agent__Prompt__ContainerName=${AGENT_PROMPT_CONTAINER_NAME:-agent}"

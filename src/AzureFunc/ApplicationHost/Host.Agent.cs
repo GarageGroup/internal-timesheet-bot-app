@@ -28,7 +28,43 @@ partial class ApplicationHost
             static serviceProvider => serviceProvider.GetRequiredService<AgentSignInRuntime>().Service is AgentSignInService service
                 ? service
                 : new MissingAgentUserTokenProvider())
-        .AddSingleton(ResolveAgentChatFeature);
+        .AddSingleton(ResolveAgentChatFeature)
+        .AddSingleton(ResolveAgentServiceHealthPing)
+        .AddSingleton(ResolveAgentChatModelHealthPing);
+
+    // The services the agent cannot answer without: the Timesheet API and the specification of every required tool.
+    // Optional tools are not checked: the agent works without them, so their failure must not fail the health check
+    private static AgentHttpHealthPing ResolveAgentServiceHealthPing(IServiceProvider serviceProvider)
+    {
+        var option = serviceProvider.GetRequiredService<AgentOption>();
+        var targets = new List<AgentHttpHealthTarget>();
+
+        if (option.Health.TimesheetUrl is not null)
+        {
+            targets.Add(new("Timesheet API", option.Health.TimesheetUrl, option.Health.SubscriptionKey, IsHealthCheck: true));
+        }
+
+        foreach (var tool in option.Tools)
+        {
+            if (tool.Type is AgentToolType.OpenApi && tool.IsOptional is false)
+            {
+                targets.Add(new($"{tool.Name} specification", tool.Url, tool.SpecificationSubscriptionKey, IsHealthCheck: false));
+            }
+        }
+
+        var httpClient = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+
+        return new(httpClient, targets);
+    }
+
+    private static AgentChatModelHealthPing ResolveAgentChatModelHealthPing(IServiceProvider serviceProvider)
+    {
+        var option = serviceProvider.GetRequiredService<AgentOption>();
+        return new(new FoundryAgentKernelFactory(option.Foundry, CreateFoundryCredential(option.Foundry)), TimeProvider.System);
+    }
 
     private static AgentSignInRuntime ResolveAgentSignInRuntime(IServiceProvider serviceProvider)
     {

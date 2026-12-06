@@ -13,7 +13,9 @@ partial class Application
         =>
         HealthCheck.UseServices(
             Dependency.From(ResolveBotApi).UseServiceHealthCheckApi("TelegramBotApi"),
-            Dependency.From(ServiceProviderServiceExtensions.GetRequiredService<IDataverseApiClient>).UseServiceHealthCheckApi("DataverseApi"))
+            Dependency.From(ServiceProviderServiceExtensions.GetRequiredService<IDataverseApiClient>).UseServiceHealthCheckApi("DataverseApi"),
+            Dependency.From(ServiceProviderServiceExtensions.GetRequiredService<AgentHttpHealthPing>).UseServiceHealthCheckApi("AgentServices"),
+            Dependency.From(ServiceProviderServiceExtensions.GetRequiredService<AgentChatModelHealthPing>).UseServiceHealthCheckApi("AgentChatModel"))
         .UseHealthCheckHandler();
 
     private static IBotApi ResolveBotApi(IServiceProvider serviceProvider)

@@ -22,6 +22,7 @@ jobs:
         run: |
           az bicep build --file .infra/main.bicep --outfile /tmp/timesheet-bot.json
           az bicep build --file .infra/apim/main.bicep --outfile /tmp/timesheet-bot-apim.json
+          az bicep build --file .infra/health-check-api/main.bicep --outfile /tmp/timesheet-bot-health-check-api.json
       - name: Validate shell scripts
         run: bash -n .infra/scripts/*.sh
       - name: Restore
