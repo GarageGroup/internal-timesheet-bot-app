@@ -87,29 +87,27 @@ public static class AgentToolLoaderTest
     [Theory]
     [InlineData(HttpStatusCode.OK, "ShortenedDay")]
     [InlineData(HttpStatusCode.NotFound, "The production calendar has no data for this date (404).")]
-    public static async Task LoadAsync_ProductionCalendar_ExpectSingleEmbeddedRead(HttpStatusCode status, string expected)
+    public static async Task LoadAsync_ProductionCalendar_ExpectDayReadWithSubscriptionKeyOnly(HttpStatusCode status, string expected)
     {
         const string operation = "get-production-calendar-day";
-        var handler = new FakeHttpMessageHandler(_ => status is HttpStatusCode.OK
-            ? FakeHttpMessageHandler.Json(
-                """{"date":"2027-04-30","country":"RU","isWorkingDay":true,"dayType":"ShortenedDay","comment":"Synthetic comment"}""")
-            : FakeHttpMessageHandler.Json("""{"error":"Missing day"}""", status));
+        var handler = CreateProductionCalendarHandler(status);
         var tokenProvider = new FakeAgentUserTokenProvider("unused-token");
-        var loader = CreateLoader(handler, tokenProvider, new("ProductionCalendar", AgentToolType.OpenApi, null)
-        {
-            UseEmbeddedProductionCalendarSpecification = true,
-            BaseAddress = new("https://apim.example/production-calendar/"),
-            SubscriptionKey = "calendar-test-key",
-            IsOptional = true
-        });
+        var loader = CreateLoader(handler, tokenProvider, CreateProductionCalendarTool());
 
         await using var toolSet = await loader.LoadAsync(User, TestContext.Current.CancellationToken);
 
+        // The specification also has the operations that rewrite a year and return the specification itself
         var plugin = Assert.Single(toolSet.Plugins);
-        var function = Assert.Single(plugin);
-        Assert.Equal(operation, function.Name);
-        Assert.Empty(handler.Requests);
+        Assert.Equal(
+            ["get-production-calendar-day", "get-production-calendar-days"],
+            plugin.Select(static function => function.Name).Order());
 
+        var specificationRequest = Assert.Single(handler.Requests);
+        Assert.Equal("https://apim.example/production-calendar/swagger.json", specificationRequest.Uri.AbsoluteUri);
+        Assert.Equal("calendar-test-key", specificationRequest.SubscriptionKey);
+        Assert.Null(specificationRequest.Authorization);
+
+        var function = plugin[operation];
         var kernel = new Kernel();
         kernel.Plugins.Add(plugin);
         var filter = new AgentToolInvocationFilter(
@@ -132,12 +130,125 @@ public static class AgentToolLoaderTest
 
         Assert.Contains(expected, context.Result.ToString());
         Assert.Empty(tokenProvider.Requests);
-        var request = Assert.Single(handler.Requests);
+        Assert.Equal(2, handler.Requests.Count);
+        var request = handler.Requests[1];
         Assert.Equal(HttpMethod.Get, new HttpMethod(request.Method));
         Assert.Equal("https://apim.example/production-calendar/RU/2027-04-30", request.Uri.AbsoluteUri);
         Assert.Equal("calendar-test-key", request.SubscriptionKey);
         Assert.Null(request.Authorization);
     }
+
+    [Fact]
+    public static async Task LoadAsync_ProductionCalendar_ExpectPeriodRead()
+    {
+        var handler = CreateProductionCalendarHandler(HttpStatusCode.OK);
+        var tokenProvider = new FakeAgentUserTokenProvider("unused-token");
+        var loader = CreateLoader(handler, tokenProvider, CreateProductionCalendarTool());
+
+        await using var toolSet = await loader.LoadAsync(User, TestContext.Current.CancellationToken);
+
+        var result = await Assert.Single(toolSet.Plugins)["get-production-calendar-days"].InvokeAsync(
+            new Kernel(),
+            new() { ["country"] = "RU", ["dateFrom"] = "2027-04-30", ["dateTo"] = "2027-05-01" },
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains("Synthetic holiday", result.ToString());
+        Assert.Empty(tokenProvider.Requests);
+        Assert.Equal(2, handler.Requests.Count);
+        var request = handler.Requests[1];
+        Assert.Equal(HttpMethod.Get, new HttpMethod(request.Method));
+        Assert.Equal("https://apim.example/production-calendar/RU/2027-04-30/2027-05-01", request.Uri.AbsoluteUri);
+        Assert.Equal("calendar-test-key", request.SubscriptionKey);
+        Assert.Null(request.Authorization);
+    }
+
+    private static AgentToolOption CreateProductionCalendarTool()
+        =>
+        new("ProductionCalendar", AgentToolType.OpenApi, new("https://apim.example/production-calendar/swagger.json"))
+        {
+            BaseAddress = new("https://apim.example/production-calendar/"),
+            SubscriptionKey = "calendar-test-key",
+            SpecificationSubscriptionKey = "calendar-test-key",
+            AllowedOperations = ["get-production-calendar-day", "get-production-calendar-days"],
+            NoConfirmationOperations = ["get-production-calendar-day", "get-production-calendar-days"],
+            IsOptional = true
+        };
+
+    private static FakeHttpMessageHandler CreateProductionCalendarHandler(HttpStatusCode dayStatus)
+        =>
+        new(request => request.RequestUri?.AbsolutePath switch
+        {
+            "/production-calendar/swagger.json" => FakeHttpMessageHandler.Json(ProductionCalendarSpecification),
+            "/production-calendar/RU/2027-04-30" when dayStatus is HttpStatusCode.OK => FakeHttpMessageHandler.Json(
+                """{"date":"2027-04-30","country":"RU","isWorkingDay":true,"dayType":"ShortenedDay","comment":"Synthetic comment"}"""),
+            "/production-calendar/RU/2027-04-30" => FakeHttpMessageHandler.Json("""{"error":"Missing day"}""", dayStatus),
+            "/production-calendar/RU/2027-04-30/2027-05-01" => FakeHttpMessageHandler.Json(
+                """
+                {
+                  "country": "RU", "dateFrom": "2027-04-30", "dateTo": "2027-05-01",
+                  "days": [
+                    { "date": "2027-04-30", "country": "RU", "isWorkingDay": true, "dayType": "ShortenedDay", "comment": "Synthetic comment" },
+                    { "date": "2027-05-01", "country": "RU", "isWorkingDay": false, "dayType": "Holiday", "comment": "Synthetic holiday" }
+                  ]
+                }
+                """),
+            _ => new(HttpStatusCode.NotFound)
+        });
+
+    // The operations of the production calendar API as its specification describes them, without the schemas
+    private const string ProductionCalendarSpecification =
+        """
+        {
+          "openapi": "3.0.3",
+          "info": { "title": "Production Calendar", "version": "1.1.0" },
+          "paths": {
+            "/{country}/{date}": {
+              "get": {
+                "operationId": "get-production-calendar-day",
+                "summary": "Get production calendar day",
+                "parameters": [
+                  { "name": "country", "in": "path", "required": true, "schema": { "type": "string" } },
+                  { "name": "date", "in": "path", "required": true, "schema": { "type": "string", "format": "date" } }
+                ],
+                "responses": { "200": { "description": "OK" }, "404": { "description": "Not found" } }
+              }
+            },
+            "/{country}/{dateFrom}/{dateTo}": {
+              "get": {
+                "operationId": "get-production-calendar-days",
+                "summary": "Get production calendar days of a period",
+                "parameters": [
+                  { "name": "country", "in": "path", "required": true, "schema": { "type": "string" } },
+                  { "name": "dateFrom", "in": "path", "required": true, "schema": { "type": "string", "format": "date" } },
+                  { "name": "dateTo", "in": "path", "required": true, "schema": { "type": "string", "format": "date" } }
+                ],
+                "responses": { "200": { "description": "OK" } }
+              }
+            },
+            "/swagger.json": {
+              "get": {
+                "operationId": "get-production-calendar-swagger",
+                "summary": "Get OpenAPI specification",
+                "responses": { "200": { "description": "OK" } }
+              }
+            },
+            "/initialize": {
+              "post": {
+                "operationId": "initialize-production-calendar",
+                "summary": "Initialize production calendar",
+                "requestBody": {
+                  "content": {
+                    "application/json": {
+                      "schema": { "type": "object", "properties": { "country": { "type": "string" }, "year": { "type": "integer" } } }
+                    }
+                  }
+                },
+                "responses": { "200": { "description": "OK" } }
+              }
+            }
+          }
+        }
+        """;
 
     [Fact]
     public static async Task LoadAsync_AllowedOperationsAreSpecified_ExpectOnlyAllowedFunctions()

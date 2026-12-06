@@ -259,7 +259,7 @@ shared dependencies. Для уже существующей Function App её ф
 | `CALENDAR_MCP_URL` | Необязательный адрес MCP-сервера календаря Outlook в общем APIM, например `https://<apim>.azure-api.net/calendar-mcp/mcp`. Если не задан, календаря у агента нет |
 | `CALENDAR_MCP_AUDIENCE` | Audience токена пользователя для MCP-сервера календаря. По умолчанию `api://<AGENT_SIGN_IN_CLIENT_ID>`: сервер принимает токен приложения входа и обменивает его на токен Microsoft Graph |
 | `CALENDAR_NO_CONFIRMATION_OPERATIONS` | Инструменты календаря через пробел, которые выполняются без кнопки «Подтвердить». По умолчанию `list_meetings find_people get_meeting get_my_profile`; создание, изменение, отмена и ответ на приглашение всегда подтверждаются |
-| `PRODUCTION_CALENDAR_PATH` | Необязательный URL suffix API производственного календаря в общем APIM: `production-calendar-test` для Test, `production-calendar-prod` для Prod. Если не задан, бот не отвечает на вопросы о рабочих днях. Задавать только после выкладки версии бота, которая умеет работать с календарём: более старая версия с этой настройкой не запустится. При откате на такую версию сначала удалите переменную и обновите настройки |
+| `PRODUCTION_CALENDAR_PATH` | Необязательный URL suffix API производственного календаря в общем APIM: `production-calendar-test` для Test, `production-calendar-prod` для Prod. Если не задан, бот не отвечает на вопросы о рабочих днях. OpenAPI-описание бот читает из самого API (`<path>/swagger.json`), поэтому в окружении должна быть выложена версия сервиса календаря, которая публикует `swagger.json` и метод периода; если описание недоступно, бот работает без календаря |
 
 #### Системный промпт
 
@@ -298,7 +298,7 @@ App Registration нужно право `Microsoft.Authorization/roleAssignments/
 | --- | --- |
 | `AGENT_TOKEN_ENCRYPTION_KEY` | Ключ шифрования refresh-токенов пользователей: 32 случайных байта в Base64 (`openssl rand -base64 32`). При смене ключа всем пользователям придётся войти заново |
 | `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY` | Ключ подписки `TimesheetSwaggerSubscription` общего APIM; нужен боту, чтобы читать OpenAPI-описание Timesheet API |
-| `PRODUCTION_CALENDAR_SUBSCRIPTION_KEY` | Ключ отдельной подписки бота на API производственного календаря в общем APIM. Обязателен, если задана переменная `PRODUCTION_CALENDAR_PATH`: без него обновление настроек завершится ошибкой |
+| `PRODUCTION_CALENDAR_SUBSCRIPTION_KEY` | Ключ отдельной подписки бота на API производственного календаря в общем APIM. С этим ключом бот читает и OpenAPI-описание, и сам API. Обязателен, если задана переменная `PRODUCTION_CALENDAR_PATH`: без него обновление настроек завершится ошибкой |
 
 
 
