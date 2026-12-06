@@ -136,34 +136,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     steps:
-      - name: Log in to Azure with OIDC
-        uses: azure/login@v3
-        with:
-          client-id: ${{ vars.DEPLOY_CLIENT_ID }}
-          tenant-id: ${{ vars.DEPLOY_TENANT_ID }}
-          subscription-id: ${{ vars.DEPLOY_SUBSCRIPTION_ID }}
-      - name: Resolve health function key
-        id: health
-        uses: azure/cli@v3
-        env:
-          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP_NAME }}
-          FUNCTION_APP: ${{ vars.FUNCTION_APP_NAME }}
-        with:
-          inlineScript: |
-            key="$(az functionapp function keys list --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" --function-name HealthCheck --query default --output tsv --only-show-errors)"
-            [[ -n "$key" ]] || { echo 'HealthCheck function key was not found' >&2; exit 1; }
-            echo "::add-mask::$key"
-            echo "key=$key" >> "$GITHUB_OUTPUT"
+      # The health check is called through the shared Health Check API of API Management, like the other services:
+      # the whole route to the bot is checked and no key of the Function App is needed here.
+      # The address is published once by .infra/scripts/publish-health-check.sh
       - name: Ping health endpoint
         uses: GarageGroup/platform-ping-app@v0.1.0
         with:
-          health_check_url: https://${{ vars.FUNCTION_APP_NAME }}.azurewebsites.net/health?code=${{ steps.health.outputs.key }}
+          health_check_url: https://${{ vars.APIM_SERVICE_NAME }}.azure-api.net/health/${{ vars.TIMESHEET_BOT_HEALTH_NAME || 'timesheet-bot' }}?subscription-key=${{ secrets.TIMESHEET_HEALTH_SUBSCRIPTION_KEY }}
           contains: ${{ needs.deploy.outputs.version }}
           is_end_of_line_match: true
           retry_delay_in_seconds: 15
           max_attempts: 30
-      - name: Azure logout
-        if: ${{ always() }}
-        uses: azure/cli@v3
-        with:
-          inlineScript: az logout

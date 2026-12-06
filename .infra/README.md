@@ -253,6 +253,7 @@ shared dependencies. Для уже существующей Function App её ф
 | `TIMESHEET_API_PATH` | URL suffix основного Timesheet API в общем APIM; Test использует `timesheet` |
 | `TIMESHEET_SWAGGER_NAME` | Сегмент Swagger route; по умолчанию `timesheet` |
 | `TIMESHEET_HEALTH_NAME` | Сегмент адреса health check Timesheet API в общем Health Check API (`/health/<name>`); по умолчанию `timesheet` |
+| `TIMESHEET_BOT_HEALTH_NAME` | Сегмент адреса health check бота в общем Health Check API (`/health/<name>`); по умолчанию `timesheet-bot`. Должен совпадать со значением, с которым запускался `publish-health-check.sh` |
 | `TIMESHEET_ALLOWED_OPERATIONS` | Operation ID через пробел, доступные модели. По умолчанию пусто: доступны все операции API |
 | `TIMESHEET_EXCLUDED_OPERATIONS` | Operation ID через пробел, которые модели недоступны. По умолчанию `sign-in-user sign-out-user get-last-projects subscribe-to-notifications` |
 | `TIMESHEET_NO_CONFIRMATION_OPERATIONS` | Operation ID через пробел, которые модель выполняет сразу. Любая другая операция, в том числе добавленная в API позже, выполняется только после нажатия кнопки «Подтвердить». По умолчанию операции чтения и `update-profile` |
@@ -299,7 +300,7 @@ App Registration нужно право `Microsoft.Authorization/roleAssignments/
 | --- | --- |
 | `AGENT_TOKEN_ENCRYPTION_KEY` | Ключ шифрования refresh-токенов пользователей: 32 случайных байта в Base64 (`openssl rand -base64 32`). При смене ключа всем пользователям придётся войти заново |
 | `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY` | Ключ подписки `TimesheetSwaggerSubscription` общего APIM; нужен боту, чтобы читать OpenAPI-описание Timesheet API |
-| `TIMESHEET_HEALTH_SUBSCRIPTION_KEY` | Ключ подписки `TimesheetHealthSubscription` общего APIM. С ним health check бота проверяет health check Timesheet API. Необязателен: без него эта проверка не выполняется, обновление настроек выводит предупреждение |
+| `TIMESHEET_HEALTH_SUBSCRIPTION_KEY` | Ключ подписки `TimesheetHealthSubscription` общего APIM на Health Check API. С ним поставка проверяет health check бота после выкладки, а health check бота — health check Timesheet API. Без него шаг `health` поставки не пройдёт |
 | `PRODUCTION_CALENDAR_SUBSCRIPTION_KEY` | Ключ отдельной подписки бота на API производственного календаря в общем APIM. С этим ключом бот вызывает API; описание читается ключом `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY`. Обязателен, если задана переменная `PRODUCTION_CALENDAR_PATH`: без него обновление настроек завершится ошибкой |
 
 
@@ -308,7 +309,32 @@ Telegram token бот получает из настроек API Web App, куд
 Отдельный secret с токеном в репозитории бота не нужен.
 
 Publish profiles, Function keys и Azure Client Secret больше не хранятся в GitHub. Deployment идёт
-через OIDC, а health key читается из Function App непосредственно перед проверкой и маскируется в логе.
+через OIDC. Health check после выкладки вызывается через общий Health Check API ключом подписки APIM;
+ключ функции нужен только первой установке (`install.yml`), которая читает его из Function App и маскирует в логе.
+
+#### Health check бота в общем Health Check API
+
+Health check бота опубликован в общем APIM так же, как у остальных сервисов:
+`GET https://<APIM_SERVICE_NAME>.azure-api.net/health/timesheet-bot` с ключом подписки на `health-check-api`
+(например, `TimesheetHealthSubscription`). `deploy.yml` и `publish.yml` после выкладки вызывают именно этот адрес
+и ждут в ответе номер выложенной версии, поэтому проверяется весь путь до бота, а не только Function App.
+
+Операцию публикует `.infra/scripts/publish-health-check.sh` (шаблон `.infra/health-check-api/main.bicep`):
+secret Named Value с ключом функции `HealthCheck`, операция `timesheet-bot-health` в `health-check-api` и её policy,
+которая направляет запрос на `/health` Function App и подставляет ключ. Общий API скрипт не создаёт и не меняет.
+
+Скрипт запускает администратор общего APIM — workflows его не вызывают: у их identity нет доступа к общему APIM,
+и он им не нужен. Запускать нужно один раз для окружения, до первой поставки с этой проверкой, и повторно после
+ротации ключа функции `HealthCheck`. Нужны права на запись в общий APIM (API Management Service Contributor)
+и на чтение ключей Function App бота.
+
+```bash
+AZURE_SUBSCRIPTION_ID=<subscription Function App> AZURE_RESOURCE_GROUP_NAME=<её Resource Group> \
+FUNCTION_APP_NAME=<Function App> APIM_SERVICE_NAME=<общий APIM> APIM_RESOURCE_GROUP=<его Resource Group> \
+APIM_SUBSCRIPTION_ID=<его subscription, если другая> bash .infra/scripts/publish-health-check.sh what-if
+```
+
+`what-if` только показывает изменения; `deploy` (или запуск без аргумента) применяет их и выводит адрес.
 
 ## Порядок первого запуска
 
