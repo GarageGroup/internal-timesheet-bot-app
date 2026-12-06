@@ -138,14 +138,17 @@ jobs:
               pass
           elif status == "needs_input" and 1 <= len(questions) <= 6 and not blocker:
               lines = [clean(question) for question in questions]
-              (p / "preflight-questions.md").write_text(
+              (p / "preflight-note.md").write_text(
                   "### Codex preflight: needs input\n\n" +
                   "\n".join(f"> {i}. {line}" for i, line in enumerate(lines, 1)) +
                   "\n\nPlease add the answers or a synthetic example to the issue description, "
                   "then remove and reapply the agent-ready label.\n", encoding="utf-8")
           elif status == "blocked" and not questions:
+              reason = clean(blocker)
+              (p / "preflight-note.md").write_text(
+                  "### Codex: blocked before implementation\n\n> " + reason + "\n", encoding="utf-8")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                  summary.write("> " + clean(blocker) + "\n\n")
+                  summary.write("> " + reason + "\n\n")
           else:
               raise SystemExit("Inconsistent preflight result; implementation not started")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
@@ -154,57 +157,12 @@ jobs:
               out.write(f"decision={status}\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.gate.outputs.decision == 'needs_input'
+        if: steps.gate.outputs.decision == 'needs_input' || steps.gate.outputs.decision == 'blocked'
         with:
-          name: preflight-questions
-          path: ${{ runner.temp }}/preflight-questions.md
+          name: preflight-note
+          path: ${{ runner.temp }}/preflight-note.md
           retention-days: 1
           if-no-files-found: error
-
-  ask:
-    needs: preflight
-    if: needs.preflight.outputs.decision == 'needs_input'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: preflight-questions
-          path: ${{ runner.temp }}/preflight-questions
-      - name: Post one question list on the unchanged source issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ github.event.issue.number }}
-        run: |
-          [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/preflight-current-issue.json"
-          python3 - <<'PY'
-          import json, os, pathlib, re, subprocess
-          p = pathlib.Path(os.environ["RUNNER_TEMP"])
-          source = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["issue"]
-          current = json.loads((p / "preflight-current-issue.json").read_text())
-          if (current.get("state") != "open" or "pull_request" in current
-              or not any(label["name"] == "agent-ready" for label in current.get("labels", []))
-              or any(current.get(key) != source.get(key) for key in ("title", "body"))):
-              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                  summary.write("Issue changed while preflight was running. No stale questions posted; reapply agent-ready.\n")
-              raise SystemExit(0)
-          artifact = p / "preflight-questions" / "preflight-questions.md"
-          if not artifact.is_file() or artifact.is_symlink() or artifact.stat().st_size > 8192:
-              raise SystemExit("Invalid preflight question artifact")
-          body = artifact.read_text(encoding="utf-8")
-          if not body.startswith("### Codex preflight: needs input\n\n> 1. ") or re.search(
-                  r"https?://|@|#[0-9]|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{12,}|PRIVATE KEY",
-                  body, re.I):
-              raise SystemExit("Unsafe preflight question artifact")
-          target = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE']}/comments"
-          run_link = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-          subprocess.run(["gh", "api", "--method", "POST", target, "--input", "-"], input=json.dumps({
-              "body": body + f"\n[Preflight run]({run_link})"
-          }), text=True, check=True, stdout=subprocess.DEVNULL)
-          PY
 
   propose:
     needs: preflight
@@ -240,7 +198,7 @@ jobs:
           under src/AzureFunc/Prompts/. Do not delete files, change dependencies, modify
           workflows, access secrets, contact external services, commit or push.
           Use synthetic fixtures. Run focused tests locally if possible; if sandboxed NuGet fails, note it and leave validation to PR CI.
-          If the task cannot be done in this scope, do not make speculative changes.
+          If no safe patch is possible, do not make speculative changes. In the final structured response state the actual blocker and the smallest next action, without secrets, personal data or URLs. If local validation is blocked by NuGet alone, leave the code patch for ordinary PR CI rather than discarding it.
 
           <issue-specification>
           {issue['title']}
@@ -271,6 +229,9 @@ jobs:
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           prompt-file: ${{ runner.temp }}/codex-task.md
+          output-file: ${{ runner.temp }}/implementation-result.json
+          output-schema: >-
+            {"type":"object","additionalProperties":false,"properties":{"summary":{"type":"string"}},"required":["summary"]}
           sandbox: workspace-write
           safety-strategy: drop-sudo
           codex-args: '["--ephemeral"]'
@@ -282,6 +243,9 @@ jobs:
           responses-api-endpoint: ${{ vars.AZURE_OPENAI_RESPONSES_ENDPOINT }}
           model: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
           prompt-file: ${{ runner.temp }}/codex-task.md
+          output-file: ${{ runner.temp }}/implementation-result.json
+          output-schema: >-
+            {"type":"object","additionalProperties":false,"properties":{"summary":{"type":"string"}},"required":["summary"]}
           sandbox: workspace-write
           safety-strategy: drop-sudo
           codex-args: '["--ephemeral"]'
@@ -292,6 +256,26 @@ jobs:
           git diff --cached --binary --no-ext-diff --no-textconv HEAD > "$RUNNER_TEMP/codex.patch"
           if ! test -s "$RUNNER_TEMP/codex.patch"; then
             echo "Implementation produced no changes. No PR was opened; see the Codex implementation step for its reason." >> "$GITHUB_STEP_SUMMARY"
+            python3 - <<'PY'
+          import html, json, os, pathlib, re
+          p = pathlib.Path(os.environ["RUNNER_TEMP"])
+          result = p / "implementation-result.json"
+          fallback = "Codex did not return a safe, specific reason. See the implementation step for details."
+          reason = fallback
+          if result.is_file() and not result.is_symlink() and result.stat().st_size <= 8192:
+              try:
+                  one = json.loads(result.read_text(encoding="utf-8")).get("summary")
+                  if isinstance(one, str):
+                      one = " ".join(one.split()).strip()
+                      if 1 <= len(one) <= 600 and not re.search(
+                              r"https?://|www\.|@|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{12,}|PRIVATE KEY",
+                              one, re.I):
+                          reason = html.escape(one).replace("#", "＃").replace("[", "［").replace("]", "］")
+              except (ValueError, TypeError, AttributeError):
+                  pass
+          (p / "implementation-note.md").write_text(
+              "### Codex: no code changes or PR\n\n> " + reason + "\n", encoding="utf-8")
+          PY
             echo "has_patch=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -302,6 +286,14 @@ jobs:
         with:
           name: codex-patch
           path: ${{ runner.temp }}/codex.patch
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.export.outputs.has_patch == 'false'
+        with:
+          name: implementation-note
+          path: ${{ runner.temp }}/implementation-note.md
           retention-days: 1
           if-no-files-found: error
 
@@ -384,3 +376,78 @@ jobs:
           gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
             --title "Codex proposal for issue #$ISSUE" --body-file "$RUNNER_TEMP/pr-description.md" \
             >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: [preflight, propose, publish]
+    if: >-
+      always() && !cancelled() &&
+      (needs.preflight.result == 'failure' || needs.propose.result == 'failure' ||
+       needs.publish.result == 'failure' ||
+       needs.preflight.outputs.decision == 'needs_input' ||
+       needs.preflight.outputs.decision == 'blocked' ||
+       needs.propose.outputs.has_patch == 'false')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.preflight.result == 'success' && (needs.preflight.outputs.decision == 'needs_input' || needs.preflight.outputs.decision == 'blocked')
+        continue-on-error: true
+        with:
+          name: preflight-note
+          path: ${{ runner.temp }}/issue-note
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.propose.result == 'success' && needs.propose.outputs.has_patch == 'false'
+        continue-on-error: true
+        with:
+          name: implementation-note
+          path: ${{ runner.temp }}/issue-note
+      - name: Post one outcome on the unchanged source issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          PREFLIGHT_DECISION: ${{ needs.preflight.outputs.decision }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          PROPOSE_RESULT: ${{ needs.propose.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+        run: |
+          [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/preflight-current-issue.json"
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+          p = pathlib.Path(os.environ["RUNNER_TEMP"])
+          source = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["issue"]
+          current = json.loads((p / "preflight-current-issue.json").read_text())
+          if (current.get("state") != "open" or "pull_request" in current
+              or not any(label["name"] == "agent-ready" for label in current.get("labels", []))
+              or any(current.get(key) != source.get(key) for key in ("title", "body"))):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write("Issue changed while preflight was running. No stale outcome posted; reapply agent-ready.\n")
+              raise SystemExit(0)
+          decision = os.environ["PREFLIGHT_DECISION"]
+          if os.environ["PREFLIGHT_RESULT"] == "failure":
+              body = "### Codex: preflight failed\n\nThe readiness check could not finish. No code or PR was produced. Open the run to see the failed preflight step."
+          elif os.environ["PROPOSE_RESULT"] == "failure":
+              body = "### Codex: implementation failed\n\nThe implementation job failed before it could publish a patch. Open the run to see which step failed."
+          elif os.environ["PUBLISH_RESULT"] == "failure":
+              body = "### Codex: could not publish a PR\n\nA patch was produced, but publishing failed. Check the publisher job in the run for the validation or GitHub error."
+          else:
+              stem = "preflight-note" if decision in {"blocked", "needs_input"} else "implementation-note"
+              artifact = p / "issue-note" / f"{stem}.md"
+              if not artifact.is_file() or artifact.is_symlink() or artifact.stat().st_size > 8192:
+                  body = "### Codex: no PR\n\nThe run stopped, and its reason attachment was not available. Open the run to inspect the stopping step."
+              else:
+                  body = artifact.read_text(encoding="utf-8")
+                  if not body.startswith(("### Codex preflight: needs input\n\n> 1. ",
+                                          "### Codex: blocked before implementation\n\n> ",
+                                          "### Codex: no code changes or PR\n\n> ")) or re.search(
+                          r"https?://|www\.|@|#[0-9]|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{12,}|PRIVATE KEY",
+                          body, re.I):
+                      body = "### Codex: no PR\n\nCodex did not return a reason suitable for a public issue. Open the run for the stopping step."
+          target = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE']}/comments"
+          run_link = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          subprocess.run(["gh", "api", "--method", "POST", target, "--input", "-"], input=json.dumps({
+              "body": body + f"\n[Actions run]({run_link})"
+          }), text=True, check=True, stdout=subprocess.DEVNULL)
+          PY
