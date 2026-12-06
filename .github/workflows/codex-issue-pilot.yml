@@ -377,15 +377,13 @@ jobs:
             --title "Codex proposal for issue #$ISSUE" --body-file "$RUNNER_TEMP/pr-description.md" \
             >> "$GITHUB_STEP_SUMMARY"
 
+  # Every run that started the readiness check ends with a PR or with a comment on the source issue
   report:
     needs: [preflight, propose, publish]
     if: >-
-      always() && !cancelled() &&
-      (needs.preflight.result == 'failure' || needs.propose.result == 'failure' ||
-       needs.publish.result == 'failure' ||
-       needs.preflight.outputs.decision == 'needs_input' ||
-       needs.preflight.outputs.decision == 'blocked' ||
-       needs.propose.outputs.has_patch == 'false')
+      always() &&
+      needs.preflight.result != 'skipped' &&
+      needs.publish.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -403,14 +401,14 @@ jobs:
         with:
           name: implementation-note
           path: ${{ runner.temp }}/issue-note
-      - name: Post one outcome on the unchanged source issue
+      - name: Post one outcome on the source issue
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number }}
           PREFLIGHT_DECISION: ${{ needs.preflight.outputs.decision }}
           PREFLIGHT_RESULT: ${{ needs.preflight.result }}
           PROPOSE_RESULT: ${{ needs.propose.result }}
-          PUBLISH_RESULT: ${{ needs.publish.result }}
+          HAS_PATCH: ${{ needs.propose.outputs.has_patch }}
         run: |
           [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]]
           gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/preflight-current-issue.json"
@@ -419,22 +417,20 @@ jobs:
           p = pathlib.Path(os.environ["RUNNER_TEMP"])
           source = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["issue"]
           current = json.loads((p / "preflight-current-issue.json").read_text())
-          if (current.get("state") != "open" or "pull_request" in current
-              or not any(label["name"] == "agent-ready" for label in current.get("labels", []))
-              or any(current.get(key) != source.get(key) for key in ("title", "body"))):
-              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                  summary.write("Issue changed while preflight was running. No stale outcome posted; reapply agent-ready.\n")
-              raise SystemExit(0)
           decision = os.environ["PREFLIGHT_DECISION"]
-          if os.environ["PREFLIGHT_RESULT"] == "failure":
+          note = None
+          if os.environ["PREFLIGHT_RESULT"] != "success":
               body = "### Codex: preflight failed\n\nThe readiness check could not finish. No code or PR was produced. Open the run to see the failed preflight step."
-          elif os.environ["PROPOSE_RESULT"] == "failure":
-              body = "### Codex: implementation failed\n\nThe implementation job failed before it could publish a patch. Open the run to see which step failed."
-          elif os.environ["PUBLISH_RESULT"] == "failure":
-              body = "### Codex: could not publish a PR\n\nA patch was produced, but publishing failed. Check the publisher job in the run for the validation or GitHub error."
+          elif decision in {"blocked", "needs_input"}:
+              note = "preflight-note"
+          elif os.environ["PROPOSE_RESULT"] != "success":
+              body = "### Codex: implementation failed\n\nThe implementation job failed, timed out or was cancelled before it could publish a patch. Open the run to see which step stopped."
+          elif os.environ["HAS_PATCH"] == "false":
+              note = "implementation-note"
           else:
-              stem = "preflight-note" if decision in {"blocked", "needs_input"} else "implementation-note"
-              artifact = p / "issue-note" / f"{stem}.md"
+              body = "### Codex: could not publish a PR\n\nA patch was produced, but publishing failed. Check the publisher job in the run for the validation or GitHub error."
+          if note:
+              artifact = p / "issue-note" / f"{note}.md"
               if not artifact.is_file() or artifact.is_symlink() or artifact.stat().st_size > 8192:
                   body = "### Codex: no PR\n\nThe run stopped, and its reason attachment was not available. Open the run to inspect the stopping step."
               else:
@@ -445,9 +441,16 @@ jobs:
                           r"https?://|www\.|@|#[0-9]|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{12,}|PRIVATE KEY",
                           body, re.I):
                       body = "### Codex: no PR\n\nCodex did not return a reason suitable for a public issue. Open the run for the stopping step."
+          # The outcome is posted even if the issue changed during the run: a silent run looks like a lost one
+          if (current.get("state") != "open"
+              or not any(label["name"] == "agent-ready" for label in current.get("labels", []))
+              or any(current.get(key) != source.get(key) for key in ("title", "body"))):
+              body = body.rstrip("\n") + (
+                  "\n\nThe issue text, label or state changed while this run was in progress, so this outcome is for "
+                  "the earlier version. Remove and reapply the agent-ready label to run on the current text.\n")
           target = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE']}/comments"
           run_link = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
           subprocess.run(["gh", "api", "--method", "POST", target, "--input", "-"], input=json.dumps({
-              "body": body + f"\n[Actions run]({run_link})"
+              "body": body.rstrip("\n") + f"\n\n[Actions run]({run_link})"
           }), text=True, check=True, stdout=subprocess.DEVNULL)
           PY
