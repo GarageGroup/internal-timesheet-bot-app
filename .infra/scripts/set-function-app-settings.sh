@@ -116,6 +116,25 @@ if [[ -n "${CALENDAR_MCP_URL:-}" ]]; then
   done
 fi
 
+# The production calendar is an optional third tool: an environment without PRODUCTION_CALENDAR_PATH has none.
+# It answers whether a day is a working day. The bot takes the OpenAPI specification from its own package,
+# so there is no specification address, and calls the API with its own subscription key, without a user token.
+# The index is fixed: the bot reads the tools in order and a gap left by an absent Outlook calendar is harmless.
+if [[ -n "${PRODUCTION_CALENDAR_PATH:-}" ]]; then
+  [[ -n "${PRODUCTION_CALENDAR_SUBSCRIPTION_KEY:-}" ]] ||
+    { echo 'Missing PRODUCTION_CALENDAR_SUBSCRIPTION_KEY: it is required when PRODUCTION_CALENDAR_PATH is set' >&2; exit 1; }
+
+  production_calendar_path="${PRODUCTION_CALENDAR_PATH#/}"
+  agent_settings+=(
+    'Agent__Tools__2__Name=ProductionCalendar'
+    'Agent__Tools__2__Type=OpenApi'
+    "Agent__Tools__2__BaseAddress=${shared_apim_address}/${production_calendar_path%/}/"
+    "Agent__Tools__2__SubscriptionKey=$PRODUCTION_CALENDAR_SUBSCRIPTION_KEY"
+    # When the production calendar is not available the bot keeps working without it
+    'Agent__Tools__2__IsOptional=true'
+  )
+fi
+
 # Operation lists are stored as indexed settings, so a shorter or removed list would leave stale entries behind.
 # Tool settings that are not part of the new configuration are deleted before the new ones are applied.
 existing_tool_settings="$(az functionapp config appsettings list \
