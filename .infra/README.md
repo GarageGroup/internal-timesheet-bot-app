@@ -252,6 +252,7 @@ shared dependencies. Для уже существующей Function App её ф
 | `TIMESHEET_API_AUDIENCE` | Application ID URI приложения, для которого Mini App получает токен, без имени scope: `api://func-garage-dataverse-claims-<среда>.azurewebsites.net/<client id>` |
 | `TIMESHEET_API_PATH` | URL suffix основного Timesheet API в общем APIM; Test использует `timesheet` |
 | `TIMESHEET_SWAGGER_NAME` | Сегмент Swagger route; по умолчанию `timesheet` |
+| `TIMESHEET_HEALTH_NAME` | Сегмент адреса health check Timesheet API в общем Health Check API (`/health/<name>`); по умолчанию `timesheet` |
 | `TIMESHEET_ALLOWED_OPERATIONS` | Operation ID через пробел, доступные модели. По умолчанию пусто: доступны все операции API |
 | `TIMESHEET_EXCLUDED_OPERATIONS` | Operation ID через пробел, которые модели недоступны. По умолчанию `sign-in-user sign-out-user get-last-projects subscribe-to-notifications` |
 | `TIMESHEET_NO_CONFIRMATION_OPERATIONS` | Operation ID через пробел, которые модель выполняет сразу. Любая другая операция, в том числе добавленная в API позже, выполняется только после нажатия кнопки «Подтвердить». По умолчанию операции чтения и `update-profile` |
@@ -298,6 +299,7 @@ App Registration нужно право `Microsoft.Authorization/roleAssignments/
 | --- | --- |
 | `AGENT_TOKEN_ENCRYPTION_KEY` | Ключ шифрования refresh-токенов пользователей: 32 случайных байта в Base64 (`openssl rand -base64 32`). При смене ключа всем пользователям придётся войти заново |
 | `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY` | Ключ подписки `TimesheetSwaggerSubscription` общего APIM; нужен боту, чтобы читать OpenAPI-описание Timesheet API |
+| `TIMESHEET_HEALTH_SUBSCRIPTION_KEY` | Ключ подписки `TimesheetHealthSubscription` общего APIM. С ним health check бота проверяет health check Timesheet API. Необязателен: без него эта проверка не выполняется, обновление настроек выводит предупреждение |
 | `PRODUCTION_CALENDAR_SUBSCRIPTION_KEY` | Ключ отдельной подписки бота на API производственного календаря в общем APIM. С этим ключом бот вызывает API; описание читается ключом `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY`. Обязателен, если задана переменная `PRODUCTION_CALENDAR_PATH`: без него обновление настроек завершится ошибкой |
 
 

@@ -19,6 +19,18 @@ internal sealed record class AgentOption
     public AgentVoiceTranscriptionOption? Voice { get; init; }
 
     public AgentPromptOption Prompt { get; init; } = new();
+
+    public AgentHealthOption Health { get; init; } = new();
+}
+
+// The health check of the Timesheet API, published by the shared Health Check API of API Management.
+// The API itself needs a user token, so the bot cannot check it with a request of its own
+internal sealed record class AgentHealthOption
+{
+    // Null when the health check of the Timesheet API is not configured: the bot does not check the API then
+    public Uri? TimesheetUrl { get; init; }
+
+    public string? SubscriptionKey { get; init; }
 }
 
 // The blob that overrides the system prompt packaged with the application

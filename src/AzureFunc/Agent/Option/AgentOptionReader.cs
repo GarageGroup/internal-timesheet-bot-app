@@ -33,7 +33,28 @@ internal static partial class AgentOptionReader
             Tools = tools,
             SignIn = signIn,
             Voice = ReadVoice(section.GetSection("Voice")),
-            Prompt = ReadPrompt(section.GetSection("Prompt"))
+            Prompt = ReadPrompt(section.GetSection("Prompt")),
+            Health = ReadHealth(section.GetSection("Health"))
+        };
+    }
+
+    private static AgentHealthOption ReadHealth(IConfigurationSection section)
+    {
+        var urlText = section["TimesheetUrl"];
+        if (string.IsNullOrWhiteSpace(urlText))
+        {
+            return new();
+        }
+
+        if (Uri.TryCreate(urlText, UriKind.Absolute, out var url) is false || url.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException("Agent:Health:TimesheetUrl must be an absolute HTTPS URI.");
+        }
+
+        return new()
+        {
+            TimesheetUrl = url,
+            SubscriptionKey = section["SubscriptionKey"].OrNullIfWhiteSpace()
         };
     }
 
