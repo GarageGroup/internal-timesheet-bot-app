@@ -1,0 +1,21 @@
+# Opt-in reviewer pilot. Normal PRs are not automatically reviewed.
+reviews:
+  auto_review:
+    enabled: false
+    drafts: true
+    labels:
+      - agent-review
+  pre_merge_checks:
+    issue_assessment:
+      mode: warning
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
