@@ -131,6 +131,12 @@ internal sealed class AgentToolLoader : IAgentToolLoader
             ServerUrlOverride = tool.BaseAddress,
             AuthCallback = (request, _) =>
             {
+                // Semantic Kernel can supply "Get". Use the canonical HTTP method for the calendar request.
+                if (tool.UseEmbeddedProductionCalendarSpecification && request.Method == HttpMethod.Get)
+                {
+                    request.Method = HttpMethod.Get;
+                }
+
                 Authorize(request.Headers, tool, accessToken);
                 return Task.CompletedTask;
             },
