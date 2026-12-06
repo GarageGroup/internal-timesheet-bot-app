@@ -131,6 +131,44 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
+    public static async Task SendAsync_ModelTakesProjectIdFromHistoryAfterRestart_ExpectProjectNameFromEntityStore()
+    {
+        var beforeRestart = new FlowContext(
+            ToolCall("Timesheet-search-projects", """{"searchText":"E2E"}"""),
+            ToolCall("Timesheet-create-timesheet", CreateArguments));
+
+        _ = await beforeRestart.Service.SendAsync(new(User, "спиши 2 часа на E2E", "ru"), TestContext.Current.CancellationToken);
+
+        // The model does not search for the project again: it has the identifier in the stored conversation
+        var afterRestart = new FlowContext(beforeRestart.EntityStore, ToolCall("Timesheet-create-timesheet", CreateArguments));
+
+        var reply = await afterRestart.Service.SendAsync(new(User, "и ещё 2 часа туда же", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(reply.Action);
+        Assert.Contains(new AgentActionArgument("id", ProjectId, "E2E Role test"), Assert.Single(reply.Action.Calls).Arguments);
+
+        Assert.Empty(afterRestart.ApiPaths);
+
+        // Only the identifier is looked for in the store, not the date or the comment
+        Assert.Equal([ProjectId], afterRestart.EntityStore.RequestedIds);
+    }
+
+    [Fact]
+    public static async Task SendAsync_EntityStoreFails_ExpectActionIsPreparedWithNameFromMemory()
+    {
+        var context = new FlowContext(
+            ToolCall("Timesheet-search-projects", """{"searchText":"E2E"}"""),
+            ToolCall("Timesheet-create-timesheet", CreateArguments));
+
+        context.EntityStore.IsFailing = true;
+
+        var reply = await context.Service.SendAsync(new(User, "спиши 2 часа на E2E", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(reply.Action);
+        Assert.Contains(new AgentActionArgument("id", ProjectId, "E2E Role test"), Assert.Single(reply.Action.Calls).Arguments);
+    }
+
+    [Fact]
     public static async Task ConfirmActionAsync_PreparedAction_ExpectApiIsCalledOnceWithCapturedArguments()
     {
         var context = new FlowContext(
@@ -750,7 +788,14 @@ public static class AgentActionFlowTest
     private sealed class FlowContext
     {
         internal FlowContext(params string[] modelResponses)
+            : this(new InMemoryAgentEntityStore(), modelResponses)
         {
+        }
+
+        // A context with the entity store of another one is the bot after a restart: the memory is empty, the storage is not
+        internal FlowContext(InMemoryAgentEntityStore entityStore, params string[] modelResponses)
+        {
+            EntityStore = entityStore;
             var responses = new Queue<string>(modelResponses);
             Model = new(_ => FakeHttpMessageHandler.Json(responses.Dequeue()));
 
@@ -783,7 +828,7 @@ public static class AgentActionFlowTest
                 new AgentToolLoader([tool], Api, new FakeAgentUserTokenProvider("user-token"), NullLoggerFactory.Instance),
                 History,
                 Actions,
-                new AgentEntityCache(),
+                new AgentEntityCache(EntityStore),
                 new("system prompt", TimeZoneInfo.Utc, Time),
                 new(
                     new(TimeZoneInfo.Utc, MaxTextLength: 2000, MaxHistoryMessageCount: 20),
@@ -798,6 +843,8 @@ public static class AgentActionFlowTest
         }
 
         internal InMemoryAgentUserRuleStore Rules { get; } = new();
+
+        internal InMemoryAgentEntityStore EntityStore { get; }
 
         internal FakeHttpMessageHandler Model { get; }
 

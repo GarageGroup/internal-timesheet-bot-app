@@ -344,7 +344,7 @@ internal sealed class AgentChatService(
 
             // The model may refer to an object created by the action in the next request, for example to move a new meeting,
             // so the confirmation of that request needs its name as well
-            entityCache.Remember(user.TelegramUserId, resultText);
+            await entityCache.RememberAsync(user.TelegramUserId, resultText, cancellationToken).ConfigureAwait(false);
 
             return new(IsSucceeded: true, resultText);
         }
