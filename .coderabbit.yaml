@@ -1,10 +1,10 @@
-# Opt-in reviewer pilot. Normal PRs are not automatically reviewed.
+# Review Codex-generated PRs without opting the rest of the repository in.
 reviews:
   auto_review:
     enabled: false
-    drafts: true
-    labels:
-      - agent-review
+    drafts: false
+    description_keyword: 'Garage Codex review requested.'
+    auto_incremental_review: true
   pre_merge_checks:
     issue_assessment:
       mode: warning
