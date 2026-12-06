@@ -172,12 +172,17 @@ internal static partial class AgentOptionReader
             }
 
             var useEmbeddedSpecification = type is AgentToolType.OpenApi &&
-                string.Equals(name, "ProductionCalendar", StringComparison.OrdinalIgnoreCase);
+                string.Equals(name, AgentToolOption.ProductionCalendarName, StringComparison.OrdinalIgnoreCase);
             var subscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace();
-            if (useEmbeddedSpecification &&
-                (toolSection["BaseAddress"].OrNullIfWhiteSpace() is null || subscriptionKey is null))
+            var baseAddressText = toolSection["BaseAddress"];
+            if (useEmbeddedSpecification && string.IsNullOrWhiteSpace(baseAddressText) && subscriptionKey is null)
             {
                 continue;
+            }
+
+            if (useEmbeddedSpecification && subscriptionKey is null)
+            {
+                throw new InvalidOperationException($"Agent tool '{name}' SubscriptionKey must be specified.");
             }
 
             Uri? url = null;
@@ -188,7 +193,6 @@ internal static partial class AgentOptionReader
             }
 
             Uri? baseAddress = null;
-            var baseAddressText = toolSection["BaseAddress"];
 
             if (string.IsNullOrWhiteSpace(baseAddressText) is false &&
                 Uri.TryCreate(baseAddressText, UriKind.Absolute, out baseAddress) is false)
@@ -214,7 +218,8 @@ internal static partial class AgentOptionReader
                     IsOptional = toolSection.GetValue("IsOptional", false),
                     AllowedOperations = toolSection.GetSection("AllowedOperations").Get<string[]>() ?? [],
                     ExcludedOperations = toolSection.GetSection("ExcludedOperations").Get<string[]>() ?? [],
-                    NoConfirmationOperations = toolSection.GetSection("NoConfirmationOperations").Get<string[]>() ?? [],
+                    NoConfirmationOperations = toolSection.GetSection("NoConfirmationOperations").Get<string[]>()
+                        ?? (useEmbeddedSpecification ? [AgentToolOption.ProductionCalendarReadOperation] : []),
                     UserSettingsOperations = toolSection.GetSection("UserSettingsOperations").Get<string[]>() ?? []
                 });
         }

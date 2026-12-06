@@ -21,7 +21,7 @@ internal sealed class AgentToolLoader : IAgentToolLoader
     private const string SubscriptionKeyHeaderName = "Ocp-Apim-Subscription-Key";
 
     private static readonly ResourceManager ProductionCalendarSpecification = new(
-        "GarageGroup.Internal.Timesheet.Resources.ProductionCalendarSpecification", typeof(AgentToolLoader).Assembly);
+        $"GarageGroup.Internal.Timesheet.Resources.{AgentToolOption.ProductionCalendarName}Specification", typeof(AgentToolLoader).Assembly);
 
     private static readonly TimeSpan SpecificationTtl = TimeSpan.FromMinutes(10);
 
@@ -131,12 +131,6 @@ internal sealed class AgentToolLoader : IAgentToolLoader
             ServerUrlOverride = tool.BaseAddress,
             AuthCallback = (request, _) =>
             {
-                // Semantic Kernel can supply "Get". Use the canonical HTTP method for the calendar request.
-                if (tool.UseEmbeddedProductionCalendarSpecification && request.Method == HttpMethod.Get)
-                {
-                    request.Method = HttpMethod.Get;
-                }
-
                 Authorize(request.Headers, tool, accessToken);
                 return Task.CompletedTask;
             },

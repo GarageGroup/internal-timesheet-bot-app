@@ -133,7 +133,7 @@ public static class AgentToolLoaderTest
         Assert.Contains(expected, context.Result.ToString());
         Assert.Empty(tokenProvider.Requests);
         var request = Assert.Single(handler.Requests);
-        Assert.Equal("GET", request.Method);
+        Assert.Equal(HttpMethod.Get, new HttpMethod(request.Method));
         Assert.Equal("https://apim.example/production-calendar/RU/2027-04-30", request.Uri.AbsoluteUri);
         Assert.Equal("calendar-test-key", request.SubscriptionKey);
         Assert.Null(request.Authorization);

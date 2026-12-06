@@ -112,8 +112,8 @@ internal sealed class AgentToolInvocationFilter(
                 }
                 catch (HttpOperationException exception) when (
                     exception.StatusCode is HttpStatusCode.NotFound &&
-                    string.Equals(function.PluginName, "ProductionCalendar", StringComparison.OrdinalIgnoreCase) &&
-                    function.Name is "get-production-calendar-day")
+                    string.Equals(function.PluginName, AgentToolOption.ProductionCalendarName, StringComparison.OrdinalIgnoreCase) &&
+                    function.Name is AgentToolOption.ProductionCalendarReadOperation)
                 {
                     context.Result = new(function, "The production calendar has no data for this date (404).");
                 }

@@ -62,6 +62,11 @@ internal enum AgentToolType
 
 internal sealed record class AgentToolOption(string Name, AgentToolType Type, Uri? Url)
 {
+    public const string ProductionCalendarName = "ProductionCalendar";
+
+    public const string ProductionCalendarReadOperation = "get-production-calendar-day";
+
+    // Use the production calendar OpenAPI specification embedded in the assembly
     public bool UseEmbeddedProductionCalendarSpecification { get; init; }
 
     // Base address of the API behind API Management. Used only by OpenAPI tools

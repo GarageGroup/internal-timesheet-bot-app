@@ -46,28 +46,15 @@ public static class AgentOptionReaderTest
     }
 
     [Theory]
-    [InlineData("https://apim.example/production-calendar/", "calendar-test-key")]
-    [InlineData(null, "calendar-test-key")]
-    [InlineData("https://apim.example/production-calendar/", null)]
-    public static void Read_ProductionCalendar_RequiresBaseAddressAndSubscriptionKey(string? baseAddress, string? key)
+    [InlineData("get-production-calendar-day")]
+    [InlineData((string?)null)]
+    public static void Read_ProductionCalendar_ExpectConfiguredTool(string? noConfirmationOperation)
     {
-        var actual = AgentOptionReader.Read(BuildConfiguration(new()
-        {
-            ["Agent:Tools:0:Name"] = "ProductionCalendar",
-            ["Agent:Tools:0:Type"] = "OpenApi",
-            ["Agent:Tools:0:BaseAddress"] = baseAddress,
-            ["Agent:Tools:0:SubscriptionKey"] = key,
-            ["Agent:Tools:0:IsOptional"] = "true",
-            ["Agent:Tools:0:NoConfirmationOperations:0"] = "get-production-calendar-day"
-        }));
+        const string baseAddress = "https://apim.example/production-calendar/";
+        const string key = "calendar-test-key";
+        var configuration = BuildProductionCalendarConfiguration(baseAddress, key, noConfirmationOperation);
 
-        if (baseAddress is null || key is null)
-        {
-            Assert.Empty(actual.Tools);
-            return;
-        }
-
-        var tool = Assert.Single(actual.Tools);
+        var tool = Assert.Single(AgentOptionReader.Read(configuration).Tools);
         Assert.True(tool.UseEmbeddedProductionCalendarSpecification);
         Assert.Null(tool.Url);
         Assert.Null(tool.Audience);
@@ -75,6 +62,45 @@ public static class AgentOptionReaderTest
         Assert.Equal(key, tool.SubscriptionKey);
         Assert.True(tool.IsOptional);
         Assert.Equal(["get-production-calendar-day"], tool.NoConfirmationOperations);
+    }
+
+    [Fact]
+    public static void Read_ProductionCalendarWithoutSettings_ExpectNoTool()
+    {
+        var configuration = BuildProductionCalendarConfiguration(null, null);
+
+        Assert.Empty(AgentOptionReader.Read(configuration).Tools);
+    }
+
+    [Theory]
+    [InlineData(null, "calendar-test-key", "BaseAddress")]
+    [InlineData("https://apim.example/production-calendar/", null, "SubscriptionKey")]
+    public static void Read_ProductionCalendarWithMissingSetting_ExpectException(
+        string? baseAddress, string? key, string missingSetting)
+    {
+        var configuration = BuildProductionCalendarConfiguration(baseAddress, key);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => AgentOptionReader.Read(configuration));
+        Assert.Contains(missingSetting, exception.Message);
+    }
+
+    private static IConfiguration BuildProductionCalendarConfiguration(
+        string? baseAddress, string? key, string? noConfirmationOperation = null)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Agent:Tools:0:Name"] = "ProductionCalendar",
+            ["Agent:Tools:0:Type"] = "OpenApi",
+            ["Agent:Tools:0:BaseAddress"] = baseAddress,
+            ["Agent:Tools:0:SubscriptionKey"] = key,
+            ["Agent:Tools:0:IsOptional"] = "true"
+        };
+        if (noConfirmationOperation is not null)
+        {
+            settings["Agent:Tools:0:NoConfirmationOperations:0"] = noConfirmationOperation;
+        }
+
+        return BuildConfiguration(settings);
     }
 
     [Fact]
