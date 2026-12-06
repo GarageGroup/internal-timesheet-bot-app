@@ -117,8 +117,9 @@ if [[ -n "${CALENDAR_MCP_URL:-}" ]]; then
 fi
 
 # The production calendar is an optional third tool: an environment without PRODUCTION_CALENDAR_PATH has none.
-# It answers whether a day or the days of a period are working days. The API publishes its own OpenAPI specification,
-# so the bot reads the specification and calls the API with the same subscription key, without a user token.
+# It answers whether a day or the days of a period are working days. Its OpenAPI specification is published by the shared
+# Swagger API, like the Timesheet one, and is read with the same key. The API itself is called with the subscription key
+# of the bot, without a user token.
 # The index is fixed: the bot reads the tools in order and a gap left by an absent Outlook calendar is harmless.
 if [[ -n "${PRODUCTION_CALENDAR_PATH:-}" ]]; then
   [[ -n "${PRODUCTION_CALENDAR_SUBSCRIPTION_KEY:-}" ]] ||
@@ -128,10 +129,10 @@ if [[ -n "${PRODUCTION_CALENDAR_PATH:-}" ]]; then
   agent_settings+=(
     'Agent__Tools__2__Name=ProductionCalendar'
     'Agent__Tools__2__Type=OpenApi'
-    "Agent__Tools__2__Url=${shared_apim_address}/${production_calendar_path%/}/swagger.json"
+    "Agent__Tools__2__Url=${shared_apim_address}/swagger/production-calendar/swagger.json"
     "Agent__Tools__2__BaseAddress=${shared_apim_address}/${production_calendar_path%/}/"
     "Agent__Tools__2__SubscriptionKey=$PRODUCTION_CALENDAR_SUBSCRIPTION_KEY"
-    "Agent__Tools__2__SpecificationSubscriptionKey=$PRODUCTION_CALENDAR_SUBSCRIPTION_KEY"
+    "Agent__Tools__2__SpecificationSubscriptionKey=$TIMESHEET_SWAGGER_SUBSCRIPTION_KEY"
     # When the production calendar is not available the bot keeps working without it
     'Agent__Tools__2__IsOptional=true'
   )

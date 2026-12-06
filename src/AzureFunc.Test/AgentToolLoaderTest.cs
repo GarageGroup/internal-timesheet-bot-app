@@ -96,15 +96,15 @@ public static class AgentToolLoaderTest
 
         await using var toolSet = await loader.LoadAsync(User, TestContext.Current.CancellationToken);
 
-        // The specification also has the operations that rewrite a year and return the specification itself
+        // The specification also has the operation that rewrites a year
         var plugin = Assert.Single(toolSet.Plugins);
         Assert.Equal(
             ["get-production-calendar-day", "get-production-calendar-days"],
             plugin.Select(static function => function.Name).Order());
 
         var specificationRequest = Assert.Single(handler.Requests);
-        Assert.Equal("https://apim.example/production-calendar/swagger.json", specificationRequest.Uri.AbsoluteUri);
-        Assert.Equal("calendar-test-key", specificationRequest.SubscriptionKey);
+        Assert.Equal("https://apim.example/swagger/production-calendar/swagger.json", specificationRequest.Uri.AbsoluteUri);
+        Assert.Equal("swagger-test-key", specificationRequest.SubscriptionKey);
         Assert.Null(specificationRequest.Authorization);
 
         var function = plugin[operation];
@@ -164,11 +164,11 @@ public static class AgentToolLoaderTest
 
     private static AgentToolOption CreateProductionCalendarTool()
         =>
-        new("ProductionCalendar", AgentToolType.OpenApi, new("https://apim.example/production-calendar/swagger.json"))
+        new("ProductionCalendar", AgentToolType.OpenApi, new("https://apim.example/swagger/production-calendar/swagger.json"))
         {
             BaseAddress = new("https://apim.example/production-calendar/"),
             SubscriptionKey = "calendar-test-key",
-            SpecificationSubscriptionKey = "calendar-test-key",
+            SpecificationSubscriptionKey = "swagger-test-key",
             AllowedOperations = ["get-production-calendar-day", "get-production-calendar-days"],
             NoConfirmationOperations = ["get-production-calendar-day", "get-production-calendar-days"],
             IsOptional = true
@@ -178,7 +178,7 @@ public static class AgentToolLoaderTest
         =>
         new(request => request.RequestUri?.AbsolutePath switch
         {
-            "/production-calendar/swagger.json" => FakeHttpMessageHandler.Json(ProductionCalendarSpecification),
+            "/swagger/production-calendar/swagger.json" => FakeHttpMessageHandler.Json(ProductionCalendarSpecification),
             "/production-calendar/RU/2027-04-30" when dayStatus is HttpStatusCode.OK => FakeHttpMessageHandler.Json(
                 """{"date":"2027-04-30","country":"RU","isWorkingDay":true,"dayType":"ShortenedDay","comment":"Synthetic comment"}"""),
             "/production-calendar/RU/2027-04-30" => FakeHttpMessageHandler.Json("""{"error":"Missing day"}""", dayStatus),
@@ -222,13 +222,6 @@ public static class AgentToolLoaderTest
                   { "name": "dateFrom", "in": "path", "required": true, "schema": { "type": "string", "format": "date" } },
                   { "name": "dateTo", "in": "path", "required": true, "schema": { "type": "string", "format": "date" } }
                 ],
-                "responses": { "200": { "description": "OK" } }
-              }
-            },
-            "/swagger.json": {
-              "get": {
-                "operationId": "get-production-calendar-swagger",
-                "summary": "Get OpenAPI specification",
                 "responses": { "200": { "description": "OK" } }
               }
             },
