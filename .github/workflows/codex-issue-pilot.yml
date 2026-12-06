@@ -55,10 +55,38 @@ jobs:
           </issue-specification>
           """, encoding="utf-8")
           PY
-      - name: Run Codex without repository write credentials
+      - name: Check selected provider configuration
+        env:
+          PROVIDER: ${{ vars.CODEX_PROVIDER }}
+          AZURE_ENDPOINT: ${{ vars.AZURE_OPENAI_RESPONSES_ENDPOINT }}
+          AZURE_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+        run: |
+          case "$PROVIDER" in
+            azure)
+              [[ "$AZURE_ENDPOINT" =~ ^https://[a-zA-Z0-9-]+\.(openai\.azure\.com|cognitiveservices\.azure\.com)/openai/v1/responses$ ]] ||
+                { echo "::error::Use the Azure OpenAI resource's HTTPS /openai/v1/responses URL."; exit 1; }
+              [[ "$AZURE_DEPLOYMENT" =~ ^[a-zA-Z0-9_.-]{1,128}$ ]] ||
+                { echo "::error::Set the Azure model deployment name."; exit 1; }
+              ;;
+            openai) ;;
+            *) echo "::error::Set CODEX_PROVIDER to azure or openai."; exit 1 ;;
+          esac
+      - name: Run Codex against OpenAI API
+        if: vars.CODEX_PROVIDER == 'openai'
         uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: ${{ runner.temp }}/codex-task.md
+          sandbox: workspace-write
+          safety-strategy: drop-sudo
+          codex-args: '["--ephemeral"]'
+      - name: Run Codex against Azure OpenAI
+        if: vars.CODEX_PROVIDER == 'azure'
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1
+        with:
+          openai-api-key: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          responses-api-endpoint: ${{ vars.AZURE_OPENAI_RESPONSES_ENDPOINT }}
+          model: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
           prompt-file: ${{ runner.temp }}/codex-task.md
           sandbox: workspace-write
           safety-strategy: drop-sudo
