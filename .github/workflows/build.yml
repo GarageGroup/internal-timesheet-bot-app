@@ -1,9 +1,10 @@
 name: Build Timesheet Bot
 
 on:
+  # Every branch is built on a push, so a pull request needs no build of its own.
+  # A pull_request build of a Codex PR would wait for a manual approval
   push:
     branches: ['**']
-  pull_request:
   # The Codex workflows start the build of their PR branch this way:
   # a push made with the workflow token does not start it
   workflow_dispatch:
