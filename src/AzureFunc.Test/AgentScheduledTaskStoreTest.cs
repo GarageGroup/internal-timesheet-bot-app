@@ -32,6 +32,20 @@ public static class AgentScheduledTaskStoreTest
         await Assert.ThrowsAsync<ArgumentException>("task", () => store.AddAsync(task, TestContext.Current.CancellationToken).AsTask());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static async Task AddAsync_OnceScheduleWithoutDate_ExpectArgumentException(bool useTableStore)
+    {
+        IAgentScheduledTaskStore store = useTableStore ? new TableAgentScheduledTaskStore(null!) : new InMemoryAgentScheduledTaskStore();
+        var task = CreateTask("task") with { Schedule = new(AgentScheduleKind.Once, new(12, 0), "UTC") };
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            "task", () => store.AddAsync(task, TestContext.Current.CancellationToken).AsTask());
+
+        Assert.StartsWith("Date is required for a once schedule.", exception.Message);
+    }
+
     [Fact]
     public static async Task GetAsync_MultipleUsersAndCreationTimes_ExpectOnlyUserTasksInOrder()
     {

@@ -32,6 +32,11 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
             throw new ArgumentException("The task ID must contain 1 to 64 ASCII letters or digits.", nameof(task));
         }
 
+        if (AgentScheduleValidator.GetError(task.Schedule) is { } error)
+        {
+            throw new ArgumentException(error, nameof(task));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
