@@ -1,0 +1,22 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace GarageGroup.Internal.Timesheet;
+
+internal interface IAgentScheduledTaskStore
+{
+    ValueTask<IReadOnlyList<AgentScheduledTask>> GetAsync(long telegramUserId, CancellationToken cancellationToken);
+
+    ValueTask AddAsync(AgentScheduledTask task, CancellationToken cancellationToken);
+
+    ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken);
+
+    ValueTask<bool> SetPausedAsync(
+        long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<AgentScheduledTask>> GetDueAsync(DateTimeOffset now, int maxCount, CancellationToken cancellationToken);
+
+    ValueTask<bool> TryClaimAsync(AgentScheduledTask task, DateTimeOffset? nextRunAt, CancellationToken cancellationToken);
+}

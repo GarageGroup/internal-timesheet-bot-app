@@ -18,7 +18,27 @@ public static class AgentOptionReaderTest
         Assert.Equal(2000, actual.Message.MaxTextLength);
         Assert.Equal(20, actual.Message.MaxHistoryMessageCount);
         Assert.Equal("TimesheetBotAgentConversation", actual.Storage.ConversationTableName);
+        Assert.Equal("TimesheetBotAgentScheduledTask", actual.Storage.ScheduledTaskTableName);
         Assert.Equal("https://ai.azure.com/.default", actual.Foundry.TokenScope);
+    }
+
+    [Fact]
+    public static void Read_ScheduledTaskTableNameIsConfigured_ExpectConfiguredName()
+    {
+        var actual = AgentOptionReader.Read(
+            BuildConfiguration(new() { ["Agent:Storage:ScheduledTaskTableName"] = "SyntheticScheduledTasks" }));
+
+        Assert.Equal("SyntheticScheduledTasks", actual.Storage.ScheduledTaskTableName);
+    }
+
+    [Fact]
+    public static void Read_ScheduledTaskTableNameIsInvalid_ExpectErrorWithSettingName()
+    {
+        const string key = "Agent:Storage:ScheduledTaskTableName";
+        var error = Assert.Throws<InvalidOperationException>(
+            () => AgentOptionReader.Read(BuildConfiguration(new() { [key] = "invalid-name" })));
+
+        Assert.Contains(key, error.Message);
     }
 
     [Theory]

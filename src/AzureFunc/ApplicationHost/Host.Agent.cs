@@ -28,9 +28,18 @@ partial class ApplicationHost
             static serviceProvider => serviceProvider.GetRequiredService<AgentSignInRuntime>().Service is AgentSignInService service
                 ? service
                 : new MissingAgentUserTokenProvider())
+        .AddSingleton<IAgentScheduledTaskStore>(ResolveAgentScheduledTaskStore)
         .AddSingleton(ResolveAgentChatFeature)
         .AddSingleton(ResolveAgentServiceHealthPing)
         .AddSingleton(ResolveAgentChatModelHealthPing);
+
+    private static IAgentScheduledTaskStore ResolveAgentScheduledTaskStore(IServiceProvider serviceProvider)
+    {
+        var storage = serviceProvider.GetRequiredService<AgentOption>().Storage;
+        return new TableAgentScheduledTaskStore(
+            new TableClient(storage.ConnectionString, storage.ScheduledTaskTableName),
+            serviceProvider.GetRequiredService<ILogger<TableAgentScheduledTaskStore>>());
+    }
 
     // The services the agent cannot answer without: the Timesheet API and the specification of every required tool.
     // Optional tools are not checked: the agent works without them, so their failure must not fail the health check
