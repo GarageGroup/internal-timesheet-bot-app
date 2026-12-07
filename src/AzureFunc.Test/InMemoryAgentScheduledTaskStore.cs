@@ -27,6 +27,11 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
 
     public ValueTask AddAsync(AgentScheduledTask task, CancellationToken cancellationToken)
     {
+        if (AgentScheduledTask.IsValidId(task.Id) is false)
+        {
+            throw new ArgumentException("The task ID must contain 1 to 64 ASCII letters or digits.", nameof(task));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
@@ -38,6 +43,11 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
 
     public ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken)
     {
+        if (AgentScheduledTask.IsValidId(taskId) is false)
+        {
+            return new(false);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
@@ -48,6 +58,11 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
     public ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
+        if (AgentScheduledTask.IsValidId(taskId) is false)
+        {
+            return new(false);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
@@ -79,6 +94,11 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
     public ValueTask<bool> TryClaimAsync(
         AgentScheduledTask task, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
+        if (AgentScheduledTask.IsValidId(task.Id) is false)
+        {
+            return new(false);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {

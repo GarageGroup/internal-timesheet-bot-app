@@ -26,13 +26,18 @@ internal sealed class TableAgentScheduledTaskStore(
 
     public async ValueTask AddAsync(AgentScheduledTask task, CancellationToken cancellationToken)
     {
+        if (AgentScheduledTask.IsValidId(task.Id) is false)
+        {
+            throw new ArgumentException("The task ID must contain 1 to 64 ASCII letters or digits.", nameof(task));
+        }
+
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
         _ = await tableClient.AddEntityAsync(ToEntity(task), cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken)
     {
-        if (IsValidRowKey(taskId) is false)
+        if (AgentScheduledTask.IsValidId(taskId) is false)
         {
             return false;
         }
@@ -44,7 +49,7 @@ internal sealed class TableAgentScheduledTaskStore(
     public async ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
-        if (IsValidRowKey(taskId) is false)
+        if (AgentScheduledTask.IsValidId(taskId) is false)
         {
             return false;
         }
@@ -99,7 +104,7 @@ internal sealed class TableAgentScheduledTaskStore(
     public async ValueTask<bool> TryClaimAsync(
         AgentScheduledTask task, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
-        if (IsValidRowKey(task.Id) is false || string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
+        if (AgentScheduledTask.IsValidId(task.Id) is false || string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
         {
             return false;
         }
@@ -214,7 +219,7 @@ internal sealed class TableAgentScheduledTaskStore(
             DaysOfWeek = days.Length is 0 ? [] : Array.ConvertAll(days.Split(','), Enum.Parse<DayOfWeek>)
         };
 
-        if (AgentScheduleValidator.GetError(schedule) is not null || string.IsNullOrWhiteSpace(entity.RowKey) ||
+        if (AgentScheduleValidator.GetError(schedule) is not null || AgentScheduledTask.IsValidId(entity.RowKey) is false ||
             string.IsNullOrWhiteSpace(entity.ETag.ToString()) || entity.ETag == ETag.All)
         {
             throw new FormatException("Invalid scheduled task row.");
@@ -278,10 +283,6 @@ internal sealed class TableAgentScheduledTaskStore(
             _ = tableLock.Release();
         }
     }
-
-    private static bool IsValidRowKey(string? value)
-        =>
-        value is { Length: > 0 and <= 64 } && value.All(char.IsAsciiLetterOrDigit);
 
     private static string GetPartitionKey(long telegramUserId)
         =>

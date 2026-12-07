@@ -11,6 +11,28 @@ public static class AgentScheduledTaskStoreTest
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public static void CreateId_TwoCalls_ExpectValidDistinctIds()
+    {
+        var first = AgentScheduledTask.CreateId();
+        var second = AgentScheduledTask.CreateId();
+
+        Assert.True(AgentScheduledTask.IsValidId(first));
+        Assert.True(AgentScheduledTask.IsValidId(second));
+        Assert.NotEqual(first, second);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static async Task AddAsync_IdWithHyphen_ExpectArgumentException(bool useTableStore)
+    {
+        IAgentScheduledTaskStore store = useTableStore ? new TableAgentScheduledTaskStore(null!) : new InMemoryAgentScheduledTaskStore();
+        var task = CreateTask("task-id");
+
+        await Assert.ThrowsAsync<ArgumentException>("task", () => store.AddAsync(task, TestContext.Current.CancellationToken).AsTask());
+    }
+
+    [Fact]
     public static async Task GetAsync_MultipleUsersAndCreationTimes_ExpectOnlyUserTasksInOrder()
     {
         var store = new InMemoryAgentScheduledTaskStore();
@@ -182,6 +204,18 @@ public static class AgentScheduledTaskStoreTest
         Assert.False(await store.SetPausedAsync(task.TelegramUserId, taskId, true, null, cancellationToken));
         Assert.False(await store.TryClaimAsync(task, Now.AddDays(1), cancellationToken));
         Assert.False(await store.TryClaimAsync(task, null, cancellationToken));
+    }
+
+    [Fact]
+    public static async Task Mutations_InvalidId_ExpectFalseInMemory()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var task = CreateTask("task-id") with { Version = "stored-version" };
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.False(await store.DeleteAsync(task.TelegramUserId, task.Id, cancellationToken));
+        Assert.False(await store.SetPausedAsync(task.TelegramUserId, task.Id, true, null, cancellationToken));
+        Assert.False(await store.TryClaimAsync(task, Now.AddDays(1), cancellationToken));
     }
 
     private static AgentScheduledTask CreateTask(string id, long userId = 1)
