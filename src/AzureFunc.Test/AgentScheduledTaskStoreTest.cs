@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Azure;
 using Xunit;
 
 namespace GarageGroup.Internal.Timesheet.Test;
@@ -100,6 +101,87 @@ public static class AgentScheduledTaskStoreTest
         await store.AddAsync(CreateTask("task"), TestContext.Current.CancellationToken);
 
         Assert.False(await store.DeleteAsync(2, "task", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("Once")]
+    [InlineData("Daily")]
+    [InlineData("Weekly")]
+    [InlineData("Monthly")]
+    public static void ToEntity_AllScheduleKinds_ExpectStoredFormatsAndRoundTrip(string kindName)
+    {
+        var kind = Enum.Parse<AgentScheduleKind>(kindName);
+        var schedule = new AgentSchedule(kind, new(8, 30), "UTC")
+        {
+            Date = kind is AgentScheduleKind.Once ? new DateOnly(2026, 1, 2) : null,
+            EndDate = kind is AgentScheduleKind.Once ? null : new DateOnly(2026, 12, 31),
+            DayOfMonth = kind is AgentScheduleKind.Monthly ? 31 : null,
+            DaysOfWeek = kind is AgentScheduleKind.Weekly ? [DayOfWeek.Monday, DayOfWeek.Friday] : []
+        };
+        var task = new AgentScheduledTask("task42", 42, 84, "Synthetic task", schedule, Now)
+        {
+            Locale = "en",
+            IsPaused = kind is AgentScheduleKind.Daily,
+            NextRunAt = kind is AgentScheduleKind.Daily ? null : Now.AddDays(1).ToOffset(TimeSpan.FromHours(2)),
+            Version = "stored-version"
+        };
+
+        var entity = TableAgentScheduledTaskStore.ToEntity(task);
+        entity.ETag = new ETag(task.Version!);
+
+        Assert.Equal("42", entity.PartitionKey);
+        Assert.Equal("task42", entity.RowKey);
+        Assert.Equal(kindName, entity.GetString("Kind"));
+        Assert.Equal("08:30", entity.GetString("Time"));
+        Assert.Equal(kind is AgentScheduleKind.Once ? "2026-01-02" : null, entity.GetString("Date"));
+        Assert.Equal(kind is AgentScheduleKind.Once ? null : "2026-12-31", entity.GetString("EndDate"));
+        Assert.Equal(kind is AgentScheduleKind.Weekly ? "Monday,Friday" : "", entity.GetString("DaysOfWeek"));
+        Assert.Equal(task.NextRunAt.HasValue, entity.ContainsKey("NextRunAt"));
+        Assert.Equal(task.NextRunAt?.ToUniversalTime(), entity.GetDateTimeOffset("NextRunAt"));
+
+        var restored = TableAgentScheduledTaskStore.FromEntity(entity);
+
+        Assert.Equal(schedule.DaysOfWeek.ToArray(), restored.Schedule.DaysOfWeek.ToArray());
+        Assert.Equal(task, restored with { Schedule = restored.Schedule with { DaysOfWeek = schedule.DaysOfWeek } });
+        Assert.Equal(task.NextRunAt.HasValue ? TimeSpan.Zero : (TimeSpan?)null, restored.NextRunAt?.Offset);
+    }
+
+    [Theory]
+    [InlineData("Text", null, typeof(FormatException))]
+    [InlineData("Kind", "Unknown", typeof(ArgumentException))]
+    [InlineData("Time", "8:30", typeof(FormatException))]
+    [InlineData("Time", "08:15", typeof(FormatException))]
+    public static void FromEntity_InvalidRow_ExpectException(string property, string? value, Type exceptionType)
+    {
+        var entity = TableAgentScheduledTaskStore.ToEntity(CreateTask("task"));
+        entity.ETag = new ETag("stored-version");
+        if (value is null)
+        {
+            entity.Remove(property);
+        }
+        else
+        {
+            entity[property] = value;
+        }
+
+        Assert.Throws(exceptionType, () => { _ = TableAgentScheduledTaskStore.FromEntity(entity); });
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("task/id")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public static async Task Mutations_InvalidRowKey_ExpectFalseWithoutStorage(string taskId)
+    {
+        // Any attempt to initialize or use the table fails because there is no client.
+        var store = new TableAgentScheduledTaskStore(null!);
+        var task = CreateTask(taskId) with { Version = "stored-version" };
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.False(await store.DeleteAsync(task.TelegramUserId, taskId, cancellationToken));
+        Assert.False(await store.SetPausedAsync(task.TelegramUserId, taskId, true, null, cancellationToken));
+        Assert.False(await store.TryClaimAsync(task, Now.AddDays(1), cancellationToken));
+        Assert.False(await store.TryClaimAsync(task, null, cancellationToken));
     }
 
     private static AgentScheduledTask CreateTask(string id, long userId = 1)

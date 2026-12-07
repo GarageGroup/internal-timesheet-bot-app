@@ -32,6 +32,11 @@ internal sealed class TableAgentScheduledTaskStore(
 
     public async ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken)
     {
+        if (IsValidRowKey(taskId) is false)
+        {
+            return false;
+        }
+
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
         return await DeleteAsync(GetPartitionKey(telegramUserId), taskId, ETag.All, cancellationToken).ConfigureAwait(false);
     }
@@ -39,6 +44,11 @@ internal sealed class TableAgentScheduledTaskStore(
     public async ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
+        if (IsValidRowKey(taskId) is false)
+        {
+            return false;
+        }
+
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
         var partitionKey = GetPartitionKey(telegramUserId);
 
@@ -89,7 +99,7 @@ internal sealed class TableAgentScheduledTaskStore(
     public async ValueTask<bool> TryClaimAsync(
         AgentScheduledTask task, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
+        if (IsValidRowKey(task.Id) is false || string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
         {
             return false;
         }
@@ -146,14 +156,16 @@ internal sealed class TableAgentScheduledTaskStore(
             }
             catch (Exception exception) when (exception is FormatException or ArgumentException or InvalidOperationException or InvalidCastException or OverflowException)
             {
-                logger?.LogWarning("Skipping an invalid scheduled task row");
+                logger?.LogWarning(
+                    exception, "Skipping invalid scheduled task row with partition key {PartitionKey} and row key {RowKey}",
+                    entity.PartitionKey, entity.RowKey);
             }
         }
 
         return tasks;
     }
 
-    private static TableEntity ToEntity(AgentScheduledTask task)
+    internal static TableEntity ToEntity(AgentScheduledTask task)
     {
         var schedule = task.Schedule;
         var entity = new TableEntity(GetPartitionKey(task.TelegramUserId), task.Id)
@@ -188,7 +200,7 @@ internal sealed class TableAgentScheduledTaskStore(
         return entity;
     }
 
-    private static AgentScheduledTask FromEntity(TableEntity entity)
+    internal static AgentScheduledTask FromEntity(TableEntity entity)
     {
         var days = GetRequiredString(entity, "DaysOfWeek");
         var schedule = new AgentSchedule(
@@ -266,6 +278,10 @@ internal sealed class TableAgentScheduledTaskStore(
             _ = tableLock.Release();
         }
     }
+
+    private static bool IsValidRowKey(string? value)
+        =>
+        value is { Length: > 0 and <= 64 } && value.All(char.IsAsciiLetterOrDigit);
 
     private static string GetPartitionKey(long telegramUserId)
         =>
