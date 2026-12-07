@@ -202,8 +202,9 @@ jobs:
           under src/AzureFunc/Prompts/. Do not delete files, change dependencies, modify
           workflows, access secrets, contact external services, commit or push.
           Read AGENTS.md first and follow it. Use synthetic fixtures. The solution is already restored and built,
-          and the sandbox has no network: run the tests with `dotnet test src/AzureFunc.Test --no-restore` and make
-          them pass before you finish. If a NuGet error still blocks the run, note it and leave validation to PR CI.
+          and the sandbox has no network and no sockets: `dotnet test` does not work there. Build and run the tests
+          with the two commands from AGENTS.md and make them pass before you finish. If the sandbox still blocks
+          the run, say so in the summary and leave validation to PR CI.
           If no safe patch is possible, do not make speculative changes. In the final structured response state the actual blocker and the smallest next action, without secrets, personal data or URLs. If local validation is blocked by NuGet alone, leave the code patch for ordinary PR CI rather than discarding it.
 
           <issue-specification>
@@ -312,6 +313,7 @@ jobs:
       contents: write
       pull-requests: write
       issues: read
+      actions: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -382,6 +384,8 @@ jobs:
           gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
             --title "Codex proposal for issue #$ISSUE" --body-file "$RUNNER_TEMP/pr-description.md" \
             >> "$GITHUB_STEP_SUMMARY"
+          # A push made with the workflow token does not start the build, so it is started explicitly
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
 
   # Every run that started the readiness check ends with a PR or with a comment on the source issue
   report:

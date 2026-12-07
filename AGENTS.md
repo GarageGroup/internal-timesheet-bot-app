@@ -22,10 +22,19 @@ dotnet build Internal.Timesheet.Bot.slnx --no-restore
 dotnet test src/AzureFunc.Test --no-restore
 ```
 
-One test class: `dotnet test src/AzureFunc.Test --no-restore --filter 'FullyQualifiedName~AgentToolLoaderTest'`.
+In the CI sandbox the solution is already restored and built, and there is no network and no sockets.
+`dotnet test` does not work there, because it talks to the test process through a socket.
+Build the test project and run its assembly directly:
 
-In the CI sandbox the solution is already restored and built and there is no network.
-Always pass `--no-restore`. Run the tests you touched and make them pass before you finish.
+```bash
+dotnet build src/AzureFunc.Test --no-restore -m:1
+dotnet src/AzureFunc.Test/bin/Debug/net10.0/GarageGroup.Internal.Timesheet.AzureFunc.Test.dll
+```
+
+One test class: add `-class GarageGroup.Internal.Timesheet.Test.AgentToolLoaderTest` to the second command.
+
+Always pass `--no-restore`. Run the tests and make them pass before you finish. If the sandbox blocks
+the run, say so in the final summary: do not report tests as passed when they did not run.
 Warnings are errors, and nullable reference types are on.
 
 ## Code conventions
