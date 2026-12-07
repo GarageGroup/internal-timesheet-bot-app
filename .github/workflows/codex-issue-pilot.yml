@@ -183,6 +183,10 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Restore test dependencies
         run: dotnet restore Internal.Timesheet.Bot.slnx
+      # The Codex sandbox has no network. The first build restores the generated Functions
+      # WorkerExtensions project, so later builds and test runs in the sandbox work offline
+      - name: Build before the sandbox starts
+        run: dotnet build Internal.Timesheet.Bot.slnx --no-restore
       - name: Prepare task from the label event snapshot
         run: |
           python3 - <<'PY'
@@ -197,7 +201,9 @@ jobs:
           Change only .cs and .resx under src/AzureFunc/ or src/AzureFunc.Test/, or markdown
           under src/AzureFunc/Prompts/. Do not delete files, change dependencies, modify
           workflows, access secrets, contact external services, commit or push.
-          Use synthetic fixtures. Run focused tests locally if possible; if sandboxed NuGet fails, note it and leave validation to PR CI.
+          Read AGENTS.md first and follow it. Use synthetic fixtures. The solution is already restored and built,
+          and the sandbox has no network: run the tests with `dotnet test src/AzureFunc.Test --no-restore` and make
+          them pass before you finish. If a NuGet error still blocks the run, note it and leave validation to PR CI.
           If no safe patch is possible, do not make speculative changes. In the final structured response state the actual blocker and the smallest next action, without secrets, personal data or URLs. If local validation is blocked by NuGet alone, leave the code patch for ordinary PR CI rather than discarding it.
 
           <issue-specification>
