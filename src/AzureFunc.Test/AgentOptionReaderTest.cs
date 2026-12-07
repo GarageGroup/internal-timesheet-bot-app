@@ -99,6 +99,46 @@ public static class AgentOptionReaderTest
     }
 
     [Theory]
+    [InlineData("SubscriptionKey")]
+    [InlineData("SpecificationSubscriptionKey")]
+    [InlineData("Audience")]
+    public static void Read_ToolHasCredentialAndHttpBaseAddress_ExpectInvalidOperationException(string credential)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Agent:Tools:0:Name"] = "Timesheet",
+            ["Agent:Tools:0:Type"] = "OpenApi",
+            ["Agent:Tools:0:Url"] = "https://apim.example/swagger/swagger.json",
+            ["Agent:Tools:0:BaseAddress"] = "http://apim.example/timesheet/",
+            [$"Agent:Tools:0:{credential}"] = "test-value"
+        };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => AgentOptionReader.Read(BuildConfiguration(settings)));
+
+        Assert.Contains("Agent tool 'Timesheet' BaseAddress must use HTTPS", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("https://apim.example/timesheet/", "test-key")]
+    [InlineData("http://apim.example/timesheet/", null)]
+    public static void Read_ToolBaseAddressIsAllowed_ExpectParsedTool(string baseAddress, string? subscriptionKey)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Agent:Tools:0:Name"] = "Timesheet",
+            ["Agent:Tools:0:Type"] = "OpenApi",
+            ["Agent:Tools:0:Url"] = "https://apim.example/swagger/swagger.json",
+            ["Agent:Tools:0:BaseAddress"] = baseAddress,
+            ["Agent:Tools:0:SubscriptionKey"] = subscriptionKey
+        };
+
+        var tool = Assert.Single(AgentOptionReader.Read(BuildConfiguration(settings)).Tools);
+
+        Assert.Equal(new Uri(baseAddress), tool.BaseAddress);
+        Assert.Equal(subscriptionKey, tool.SubscriptionKey);
+    }
+
+    [Theory]
     [InlineData("Agent:Tools:0:BaseAddress", "")]
     [InlineData("Agent:Tools:0:Name", "time sheet")]
     [InlineData("Agent:Tools:0:Type", "Soap")]

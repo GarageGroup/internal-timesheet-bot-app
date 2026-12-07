@@ -213,13 +213,23 @@ internal static partial class AgentOptionReader
                 throw new InvalidOperationException($"Agent tool '{name}' BaseAddress must be specified for an OpenApi tool.");
             }
 
+            var audience = toolSection["Audience"].OrNullIfWhiteSpace();
+            var subscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace();
+            var specificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace();
+
+            if (baseAddress is not null && baseAddress.Scheme != Uri.UriSchemeHttps &&
+                (audience is not null || subscriptionKey is not null || specificationSubscriptionKey is not null))
+            {
+                throw new InvalidOperationException($"Agent tool '{name}' BaseAddress must use HTTPS when credentials are configured.");
+            }
+
             tools.Add(
                 new(name, type, url)
                 {
                     BaseAddress = baseAddress,
-                    Audience = toolSection["Audience"].OrNullIfWhiteSpace(),
-                    SubscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace(),
-                    SpecificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace(),
+                    Audience = audience,
+                    SubscriptionKey = subscriptionKey,
+                    SpecificationSubscriptionKey = specificationSubscriptionKey,
                     IsOptional = toolSection.GetValue("IsOptional", false),
                     AllowedOperations = toolSection.GetSection("AllowedOperations").Get<string[]>() ?? [],
                     ExcludedOperations = toolSection.GetSection("ExcludedOperations").Get<string[]>() ?? [],
