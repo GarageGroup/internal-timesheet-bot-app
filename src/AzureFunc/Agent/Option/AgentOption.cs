@@ -60,9 +60,13 @@ internal sealed record class AgentMessageOption(TimeZoneInfo TimeZone, int MaxTe
 
 internal sealed record class AgentStorageOption(string ConnectionString, string ConversationTableName)
 {
+    internal const string DefaultScheduledTaskTableName = "TimesheetBotAgentScheduledTask";
+
     public string ActionTableName { get; init; } = "TimesheetBotAgentAction";
 
     public string UserRuleTableName { get; init; } = "TimesheetBotAgentUserRule";
+
+    public string ScheduledTaskTableName { get; init; } = DefaultScheduledTaskTableName;
 
     public string EntityTableName { get; init; } = "TimesheetBotAgentEntity";
 }

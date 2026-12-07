@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 
@@ -29,13 +30,28 @@ internal static partial class AgentOptionReader
             Message = ReadMessage(section.GetSection("Message")),
             Storage = new(
                 ConnectionString: section["Storage:ConnectionString"].OrNullIfWhiteSpace() ?? configuration["AzureWebJobsStorage"].OrEmpty(),
-                ConversationTableName: section["Storage:ConversationTableName"].OrNullIfWhiteSpace() ?? DefaultConversationTableName),
+                ConversationTableName: section["Storage:ConversationTableName"].OrNullIfWhiteSpace() ?? DefaultConversationTableName)
+            {
+                ScheduledTaskTableName = ReadScheduledTaskTableName(section["Storage:ScheduledTaskTableName"])
+            },
             Tools = tools,
             SignIn = signIn,
             Voice = ReadVoice(section.GetSection("Voice")),
             Prompt = ReadPrompt(section.GetSection("Prompt")),
             Health = ReadHealth(section.GetSection("Health"))
         };
+    }
+
+    private static string ReadScheduledTaskTableName(string? value)
+    {
+        var name = value.OrNullIfWhiteSpace() ?? AgentStorageOption.DefaultScheduledTaskTableName;
+        if (name.Length is < 3 or > 63 || char.IsAsciiLetter(name[0]) is false ||
+            name.Any(static character => char.IsAsciiLetterOrDigit(character) is false))
+        {
+            throw new InvalidOperationException("Agent:Storage:ScheduledTaskTableName must be a valid Azure table name.");
+        }
+
+        return name;
     }
 
     private static AgentHealthOption ReadHealth(IConfigurationSection section)
