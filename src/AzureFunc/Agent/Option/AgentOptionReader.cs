@@ -217,8 +217,17 @@ internal static partial class AgentOptionReader
             var subscriptionKey = toolSection["SubscriptionKey"].OrNullIfWhiteSpace();
             var specificationSubscriptionKey = toolSection["SpecificationSubscriptionKey"].OrNullIfWhiteSpace();
 
-            if (baseAddress is not null && baseAddress.Scheme != Uri.UriSchemeHttps &&
-                (audience is not null || subscriptionKey is not null || specificationSubscriptionKey is not null))
+            var hasOperationCredentials = audience is not null || subscriptionKey is not null;
+            var hasUrlCredentials = type is AgentToolType.OpenApi
+                ? specificationSubscriptionKey is not null
+                : hasOperationCredentials;
+
+            if (hasUrlCredentials && url.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new InvalidOperationException($"Agent tool '{name}' Url must use HTTPS when credentials are configured.");
+            }
+
+            if (hasOperationCredentials && baseAddress is not null && baseAddress.Scheme != Uri.UriSchemeHttps)
             {
                 throw new InvalidOperationException($"Agent tool '{name}' BaseAddress must use HTTPS when credentials are configured.");
             }
