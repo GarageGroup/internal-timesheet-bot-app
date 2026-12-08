@@ -725,7 +725,7 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
-    public static async Task SendAsync_ScheduleIsDisabled_ExpectNoScheduleFunctions()
+    public static async Task SendAsync_ScheduleIsDisabled_ExpectNoScheduleFunctionsOrPromptSection()
     {
         var context = new FlowContext(Text("Hello"));
 
@@ -736,6 +736,19 @@ public static class AgentActionFlowTest
             .Select(static tool => tool.GetProperty("function").GetProperty("name").GetString()!);
         Assert.Contains("Rules-save-user-rule", functions);
         Assert.DoesNotContain(functions, static name => name.StartsWith("Schedule-", StringComparison.Ordinal));
+        Assert.DoesNotContain("Задачи по расписанию", ReadSystemPrompt(Assert.Single(context.Model.Requests).Body));
+    }
+
+    [Fact]
+    public static async Task SendAsync_ScheduleIsEnabled_ExpectSchedulePromptSectionWithoutMarkers()
+    {
+        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(), Text("Hello"));
+
+        _ = await context.Service.SendAsync(new(User, "hello", "en"), TestContext.Current.CancellationToken);
+
+        var prompt = ReadSystemPrompt(Assert.Single(context.Model.Requests).Body);
+        Assert.Contains("## Задачи по расписанию", prompt);
+        Assert.DoesNotContain("[[Schedule:", prompt);
     }
 
     [Theory]
@@ -903,7 +916,7 @@ public static class AgentActionFlowTest
                 History,
                 Actions,
                 new AgentEntityCache(EntityStore),
-                new("system prompt", TimeZoneInfo.Utc, Time),
+                new("system prompt\n[[Schedule:start]]\n## Задачи по расписанию\n[[Schedule:end]]\n", TimeZoneInfo.Utc, Time),
                 new(
                     new(TimeZoneInfo.Utc, MaxTextLength: 2000, MaxHistoryMessageCount: 20),
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Timesheet.search-projects", "Timesheet.update-profile", "Timesheet.get-timesheets", "Timesheet.get-projects" },
