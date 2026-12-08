@@ -177,7 +177,8 @@ internal sealed class AgentChatService(
     // The rules go after the system prompt and only into the prompt of their owner
     private async ValueTask<string> BuildPromptAsync(AgentUserContext user, string locale, CancellationToken cancellationToken)
     {
-        var prompt = await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false);
+        var template = await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false);
+        var prompt = AgentSchedulePrompt.Apply(template, scheduledTaskStore is not null, logger);
         if (userRuleStore is null)
         {
             return prompt;

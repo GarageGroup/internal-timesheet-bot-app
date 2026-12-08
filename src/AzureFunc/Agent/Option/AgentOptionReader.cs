@@ -45,7 +45,7 @@ internal static partial class AgentOptionReader
 
     private static bool ReadScheduleEnabled(string? value)
         =>
-        value is null ? false :
+        string.IsNullOrWhiteSpace(value) ? false :
         bool.TryParse(value, out var enabled)
             ? enabled
             : throw new InvalidOperationException("Agent:Schedule:Enabled must be a boolean.");

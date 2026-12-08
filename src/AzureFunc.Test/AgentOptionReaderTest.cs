@@ -24,6 +24,9 @@ public static class AgentOptionReaderTest
     }
 
     [Theory]
+    [InlineData("", false)]
+    [InlineData(" \t", false)]
+    [InlineData("TRUE", true)]
     [InlineData("true", true)]
     [InlineData("false", false)]
     public static void Read_ScheduleEnabledIsConfigured_ExpectConfiguredValue(string value, bool expected)
