@@ -30,6 +30,12 @@ for variable in "${required[@]}"; do
   [[ -n "${!variable:-}" ]] || { echo "Missing $variable" >&2; exit 1; }
 done
 
+# The scheduled tasks of the agent are switched for an environment by a GitHub variable: an environment without it has
+# the feature off. A wrong value stops the deployment here, before the bot reads it at start
+schedule_enabled="${AGENT_SCHEDULE_ENABLED:-false}"
+[[ "$schedule_enabled" == 'true' || "$schedule_enabled" == 'false' ]] ||
+  { echo "AGENT_SCHEDULE_ENABLED must be true or false, but it is '$schedule_enabled'" >&2; exit 1; }
+
 storage_key="$(az storage account keys list \
   --resource-group "$AZURE_RESOURCE_GROUP_NAME" \
   --account-name "$STORAGE_ACCOUNT_NAME" \
@@ -87,6 +93,8 @@ agent_settings+=(
   "Agent__Prompt__ContainerName=${AGENT_PROMPT_CONTAINER_NAME:-agent}"
   "Agent__Prompt__BlobName=${AGENT_PROMPT_BLOB_NAME:-AgentSystem.md}"
 )
+
+agent_settings+=("Agent__Schedule__Enabled=$schedule_enabled")
 
 # All operations of the API are available to the model except the excluded ones. The defaults exclude operations
 # that make no sense in a chat (the Mini App sign-in and sign-out), return too much data or have no described request.
