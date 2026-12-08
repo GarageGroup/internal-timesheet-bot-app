@@ -7,8 +7,14 @@ namespace GarageGroup.Internal.Timesheet;
 
 internal interface IAgentScheduledTaskStore
 {
+    internal const int MaxTaskCount = 10;
+
+    internal const string TaskLimitError =
+        "The user already has 10 scheduled tasks. Delete one before creating another.";
+
     ValueTask<IReadOnlyList<AgentScheduledTask>> GetAsync(long telegramUserId, CancellationToken cancellationToken);
 
+    // Adds a task atomically with respect to the per-user limit.
     ValueTask AddAsync(AgentScheduledTask task, CancellationToken cancellationToken);
 
     ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken);

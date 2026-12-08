@@ -31,6 +31,45 @@ public static class AgentToolActionPreviewTest
             ["LabelFrom_id"] = "type"
         });
 
+    [Theory]
+    [InlineData("create-scheduled-task", "Создать задачу по расписанию")]
+    [InlineData("delete-scheduled-task", "Удалить задачу по расписанию")]
+    [InlineData("resume-scheduled-task", "Возобновить задачу по расписанию")]
+    public static void Build_ScheduledTaskAction_ExpectLocalizedScheduleAndExactTaskText(string function, string title)
+    {
+        var localizer = new DictionaryLocalizer(new()
+        {
+            ["Title_" + function] = title,
+            ["Arg_taskText"] = "Задача",
+            ["Arg_scheduleKind"] = "Периодичность",
+            ["Arg_scheduleDays"] = "Дни недели",
+            ["Arg_scheduleTime"] = "Время",
+            ["Arg_scheduleZone"] = "Часовой пояс",
+            ["Arg_scheduleEnd"] = "Последняя дата запуска",
+            ["Value_weekly"] = "Каждую неделю",
+            ["Value_monday"] = "понедельник",
+            ["TimeZone_Europe/Moscow"] = "Москва"
+        });
+        var action = CreateAction(
+            function,
+            new("taskText", "Send <agenda> for 2026-12-07"),
+            new("scheduleKind", "weekly"),
+            new("scheduleDays", "monday"),
+            new("scheduleTime", "16:30"),
+            new("scheduleZone", "Europe/Moscow"),
+            new("scheduleEnd", "2026-12-31"));
+
+        var (rich, _) = AgentToolActionPreview.Build(action, localizer, "ru");
+
+        Assert.Contains(title, rich);
+        Assert.Contains("Send &lt;agenda&gt; for 2026-12-07", rich);
+        Assert.Contains("Каждую неделю", rich);
+        Assert.Contains("понедельник", rich);
+        Assert.Contains("16:30", rich);
+        Assert.Contains("Москва", rich);
+        Assert.Contains("Последняя дата запуска", rich);
+    }
+
     [Fact]
     public static void Build_KnownOperation_ExpectLocalizedLabelsResolvedNamesAndEncodedValues()
     {

@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Xunit;
 
@@ -721,6 +724,71 @@ public static class AgentActionFlowTest
         Assert.Empty(context.Rules.Rules);
     }
 
+    [Fact]
+    public static async Task SendAsync_ScheduleIsDisabled_ExpectNoScheduleFunctions()
+    {
+        var context = new FlowContext(Text("Hello"));
+
+        _ = await context.Service.SendAsync(new(User, "hello", "en"), TestContext.Current.CancellationToken);
+
+        using var request = JsonDocument.Parse(Assert.Single(context.Model.Requests).Body);
+        var functions = request.RootElement.GetProperty("tools").EnumerateArray()
+            .Select(static tool => tool.GetProperty("function").GetProperty("name").GetString()!);
+        Assert.Contains("Rules-save-user-rule", functions);
+        Assert.DoesNotContain(functions, static name => name.StartsWith("Schedule-", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Europe/Moscow", null, "Europe/Moscow", "Moscow")]
+    [InlineData("UnknownZone", null, "UTC", "UTC")]
+    [InlineData("Europe/Moscow", "Europe/Berlin", "Europe/Berlin", "Berlin")]
+    public static async Task SendAsync_ModelCreatesScheduledTask_ExpectWriteOnlyAfterConfirmation(
+        string cachedZone, string? timeZone, string expectedZone, string expectedZoneLabel)
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var entityStore = new InMemoryAgentEntityStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await entityStore.SaveAsync(User.TelegramUserId, [new(AgentEntityCache.UserTimeZoneKey, new(cachedZone))], cancellationToken);
+
+        var arguments = JsonSerializer.Serialize(
+            new { text = "Send my agenda", kind = "Weekly", time = "16:30", daysOfWeek = new[] { "Friday" }, timeZone },
+            new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
+        var context = new FlowContext(entityStore, store, ToolCall("Schedule-create-scheduled-task", arguments), Text("Scheduled"));
+
+        var request = "Send my agenda every Friday at 16:30" + (timeZone is null ? string.Empty : $" in {timeZone}");
+        var prepared = await context.Service.SendAsync(new(User, request, "en"), cancellationToken);
+        var action = Assert.IsType<AgentPendingAction>(prepared.Action);
+        var call = Assert.Single(action.Calls);
+        Assert.Contains(new AgentActionArgument("taskText", "Send my agenda"), call.Arguments);
+        Assert.Contains(new AgentActionArgument("scheduleZone", expectedZone), call.Arguments);
+        var factory = new ResourceManagerStringLocalizerFactory(
+            Options.Create(new LocalizationOptions { ResourcesPath = "Resources" }), NullLoggerFactory.Instance);
+        var localizer = factory.Create(AgentToolActionResource.BaseName, typeof(AgentToolActionPreview).Assembly.GetName().Name!);
+        var (rich, _) = AgentToolActionPreview.Build(action, localizer, "en");
+        Assert.Contains($">{expectedZoneLabel}</td>", rich);
+        Assert.Empty(await store.GetAsync(User.TelegramUserId, cancellationToken));
+
+        var outcome = await context.Service.ConfirmActionAsync(User, action.Id, "en", cancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal("Send my agenda", task.Text);
+        Assert.Equal([DayOfWeek.Friday], task.Schedule.DaysOfWeek);
+        Assert.Equal(expectedZone, task.Schedule.TimeZoneId);
+    }
+
+    [Fact]
+    public static async Task SendAsync_ModelListsScheduledTasks_ExpectNoConfirmation()
+    {
+        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(),
+            ToolCall("Schedule-list-scheduled-tasks", "{}"), Text("There are no scheduled tasks."));
+
+        var reply = await context.Service.SendAsync(new(User, "List my scheduled tasks", "en"), TestContext.Current.CancellationToken);
+
+        Assert.Null(reply.Action);
+        Assert.Equal("There are no scheduled tasks.", reply.Text);
+    }
+
     private static string ReadSystemPrompt(string requestBody)
     {
         using var document = JsonDocument.Parse(requestBody);
@@ -794,6 +862,12 @@ public static class AgentActionFlowTest
 
         // A context with the entity store of another one is the bot after a restart: the memory is empty, the storage is not
         internal FlowContext(InMemoryAgentEntityStore entityStore, params string[] modelResponses)
+            : this(entityStore, null, modelResponses)
+        {
+        }
+
+        internal FlowContext(
+            InMemoryAgentEntityStore entityStore, InMemoryAgentScheduledTaskStore? scheduledTasks, params string[] modelResponses)
         {
             EntityStore = entityStore;
             var responses = new Queue<string>(modelResponses);
@@ -839,7 +913,8 @@ public static class AgentActionFlowTest
                 },
                 Time,
                 NullLogger.Instance,
-                Rules);
+                Rules,
+                scheduledTasks);
         }
 
         internal InMemoryAgentUserRuleStore Rules { get; } = new();

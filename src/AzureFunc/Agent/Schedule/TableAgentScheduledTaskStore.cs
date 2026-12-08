@@ -13,13 +13,16 @@ namespace GarageGroup.Internal.Timesheet;
 internal sealed class TableAgentScheduledTaskStore(
     TableClient tableClient, ILogger<TableAgentScheduledTaskStore>? logger = null) : IAgentScheduledTaskStore
 {
+    private const string CreateGuardRowKey = "_create";
+
     private readonly SemaphoreSlim tableLock = new(1, 1);
 
     private volatile bool tableCreated;
 
     public async ValueTask<IReadOnlyList<AgentScheduledTask>> GetAsync(long telegramUserId, CancellationToken cancellationToken)
     {
-        var filter = TableClient.CreateQueryFilter($"PartitionKey eq {GetPartitionKey(telegramUserId)}");
+        var partition = GetPartitionKey(telegramUserId);
+        var filter = TableClient.CreateQueryFilter($"PartitionKey eq {partition} and RowKey ne {CreateGuardRowKey}");
         var tasks = await ReadAsync(filter, cancellationToken).ConfigureAwait(false);
         return [.. tasks.OrderBy(static task => task.CreatedAt).ThenBy(static task => task.Id, StringComparer.Ordinal)];
     }
@@ -37,7 +40,35 @@ internal sealed class TableAgentScheduledTaskStore(
         }
 
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
-        _ = await tableClient.AddEntityAsync(ToEntity(task), cancellationToken).ConfigureAwait(false);
+        var entity = ToEntity(task);
+        while (true)
+        {
+            // Read the guard before counting. A concurrent insert changes its ETag in the same transaction as the new task.
+            var existing = await tableClient.GetEntityIfExistsAsync<TableEntity>(
+                entity.PartitionKey, CreateGuardRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            var tasks = await GetAsync(task.TelegramUserId, cancellationToken).ConfigureAwait(false);
+            if (tasks.Count >= IAgentScheduledTaskStore.MaxTaskCount)
+            {
+                throw new InvalidOperationException(IAgentScheduledTaskStore.TaskLimitError);
+            }
+
+            var guard = new TableEntity(entity.PartitionKey, CreateGuardRowKey) { ["LastTaskId"] = task.Id };
+            var guardAction = existing.HasValue && existing.Value is { } previousGuard
+                ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, guard, previousGuard.ETag)
+                : new TableTransactionAction(TableTransactionActionType.Add, guard);
+            try
+            {
+                _ = await tableClient.SubmitTransactionAsync(
+                    [guardAction, new(TableTransactionActionType.Add, entity)], cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (TableTransactionFailedException exception) when (
+                exception.FailedTransactionActionIndex is 0 && exception.Status is 409 or 412)
+            {
+                // Another create won. Recount against the new guard before retrying.
+            }
+        }
     }
 
     public async ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken)

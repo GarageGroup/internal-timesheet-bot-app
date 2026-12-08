@@ -188,4 +188,16 @@
   <data name="Title_delete-user-rule" xml:space="preserve"><value>Удалить правило</value></data>
   <data name="Arg_rule" xml:space="preserve"><value>Правило</value></data>
   <data name="Arg_ruleId" xml:space="preserve"><value>Правило</value></data>
+  <data name="Title_create-scheduled-task" xml:space="preserve"><value>Создать задачу по расписанию</value></data>
+  <data name="Title_delete-scheduled-task" xml:space="preserve"><value>Удалить задачу по расписанию</value></data>
+  <data name="Title_resume-scheduled-task" xml:space="preserve"><value>Возобновить задачу по расписанию</value></data>
+  <data name="Arg_taskText" xml:space="preserve"><value>Задача</value></data>
+  <data name="Arg_scheduleKind" xml:space="preserve"><value>Периодичность</value></data>
+  <data name="Arg_scheduleDate" xml:space="preserve"><value>Дата</value></data>
+  <data name="Arg_scheduleTime" xml:space="preserve"><value>Время</value></data>
+  <data name="Arg_scheduleZone" xml:space="preserve"><value>Часовой пояс</value></data>
+  <data name="Arg_scheduleDays" xml:space="preserve"><value>Дни недели</value></data>
+  <data name="Arg_scheduleDay" xml:space="preserve"><value>День месяца</value></data>
+  <data name="Arg_scheduleEnd" xml:space="preserve"><value>Последняя дата запуска</value></data>
+  <data name="Value_once" xml:space="preserve"><value>Однократно</value></data>
 </root>

@@ -12,6 +12,7 @@ public static class AgentOptionReaderTest
     {
         var actual = AgentOptionReader.Read(BuildConfiguration([]));
 
+        Assert.False(actual.ScheduleEnabled);
         Assert.Empty(actual.Tools);
         Assert.Null(actual.SignIn);
         Assert.Null(actual.Voice);
@@ -20,6 +21,26 @@ public static class AgentOptionReaderTest
         Assert.Equal("TimesheetBotAgentConversation", actual.Storage.ConversationTableName);
         Assert.Equal("TimesheetBotAgentScheduledTask", actual.Storage.ScheduledTaskTableName);
         Assert.Equal("https://ai.azure.com/.default", actual.Foundry.TokenScope);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public static void Read_ScheduleEnabledIsConfigured_ExpectConfiguredValue(string value, bool expected)
+    {
+        var actual = AgentOptionReader.Read(BuildConfiguration(new() { ["Agent:Schedule:Enabled"] = value }));
+
+        Assert.Equal(expected, actual.ScheduleEnabled);
+    }
+
+    [Fact]
+    public static void Read_ScheduleEnabledIsInvalid_ExpectErrorWithSettingName()
+    {
+        const string key = "Agent:Schedule:Enabled";
+        var error = Assert.Throws<InvalidOperationException>(
+            () => AgentOptionReader.Read(BuildConfiguration(new() { [key] = "invalid" })));
+
+        Assert.Contains(key, error.Message);
     }
 
     [Fact]

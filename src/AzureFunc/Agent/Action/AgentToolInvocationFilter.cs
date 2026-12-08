@@ -20,7 +20,8 @@ internal sealed class AgentToolInvocationFilter(
     IReadOnlySet<string> userSettingsFunctions,
     AgentEntityCache entityCache,
     long telegramUserId,
-    ILogger logger)
+    ILogger logger,
+    AgentScheduledTaskPlugin? schedule = null)
     : IAutoFunctionInvocationFilter
 {
     internal const string PreparedResult =
@@ -82,10 +83,13 @@ internal sealed class AgentToolInvocationFilter(
         $"{toolName}.{functionName}";
 
     // A function is executed without confirmation only if it is listed explicitly or the whole tool is listed with '*'
-    internal static bool RequiresConfirmation(IReadOnlySet<string> noConfirmationFunctions, string? toolName, string functionName)
+    internal static bool RequiresConfirmation(
+        IReadOnlySet<string> noConfirmationFunctions, string? toolName, string functionName, bool scheduleConnected = false)
         =>
-        noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
-        noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false;
+        scheduleConnected && toolName is AgentScheduledTaskPlugin.PluginName
+            ? functionName is not AgentScheduledTaskPlugin.ListFunctionName
+            : noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
+              noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false;
 
     public async Task OnAutoFunctionInvocationAsync(
         AutoFunctionInvocationContext context, Func<AutoFunctionInvocationContext, Task> next)
@@ -97,7 +101,7 @@ internal sealed class AgentToolInvocationFilter(
             NormalizeArguments(function.Metadata.Parameters, modelArguments);
         }
 
-        if (RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name) is false)
+        if (RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name, schedule is not null) is false)
         {
             if (LimitTop(context) is KernelArguments limitedArguments)
             {
@@ -150,13 +154,35 @@ internal sealed class AgentToolInvocationFilter(
             .Where(static argument => argument.Value is not null)
             .ToDictionary(static argument => argument.Key, static argument => ToJsonElement(argument.Value!), StringComparer.Ordinal);
 
-        await LoadMeetingAsync(context, arguments).ConfigureAwait(false);
-
-        var previewArguments = new List<AgentActionArgument>(arguments.Count);
-        foreach (var argument in arguments)
+        AgentActionArgument[] previewArguments;
+        if (schedule is not null && function.PluginName is AgentScheduledTaskPlugin.PluginName)
         {
-            previewArguments.Add(
-                await CreateArgumentAsync(argument.Key, argument.Value, context.CancellationToken).ConfigureAwait(false));
+            try
+            {
+                previewArguments = await schedule.GetPreviewAsync(function.Name, arguments, context.CancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException exception)
+            {
+                context.Result = new(function, exception.Message);
+                return;
+            }
+            catch (JsonException)
+            {
+                context.Result = new(function, "DaysOfWeek must be a list of English day names and DayOfMonth must be an integer.");
+                return;
+            }
+        }
+        else
+        {
+            await LoadMeetingAsync(context, arguments).ConfigureAwait(false);
+            var preview = new List<AgentActionArgument>(arguments.Count);
+            foreach (var argument in arguments)
+            {
+                preview.Add(
+                    await CreateArgumentAsync(argument.Key, argument.Value, context.CancellationToken).ConfigureAwait(false));
+            }
+
+            previewArguments = [.. preview];
         }
 
         capturedCalls.Add(
@@ -164,7 +190,7 @@ internal sealed class AgentToolInvocationFilter(
                 ToolName: function.PluginName.OrEmpty(),
                 FunctionName: function.Name,
                 ArgumentsJson: JsonSerializer.Serialize(arguments),
-                Arguments: [.. previewArguments]));
+                Arguments: previewArguments));
 
         context.Result = new(function, PreparedResult);
 

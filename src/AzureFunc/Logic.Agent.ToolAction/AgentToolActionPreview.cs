@@ -247,6 +247,16 @@ internal static partial class AgentToolActionPreview
 
     private static string GetValue(AgentActionArgument argument, IStringLocalizer localizer, string locale)
     {
+        if (argument.Name is "taskText")
+        {
+            return argument.Value;
+        }
+
+        if (argument.Name is "scheduleZone")
+        {
+            return Find(localizer, TimeZonePrefix + argument.Value) ?? argument.Value;
+        }
+
         // The unit of a duration is a part of the value, not of the label: "2 h"
         if (argument.Name is DurationArgumentName &&
             decimal.TryParse(argument.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var hours))
