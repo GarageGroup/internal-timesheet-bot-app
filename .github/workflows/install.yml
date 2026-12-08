@@ -147,6 +147,7 @@ jobs:
           PRODUCTION_CALENDAR_SUBSCRIPTION_KEY: ${{ secrets.PRODUCTION_CALENDAR_SUBSCRIPTION_KEY }}
           AGENT_PROMPT_CONTAINER_NAME: ${{ vars.AGENT_PROMPT_CONTAINER_NAME }}
           AGENT_PROMPT_BLOB_NAME: ${{ vars.AGENT_PROMPT_BLOB_NAME }}
+          AGENT_SCHEDULE_ENABLED: ${{ vars.AGENT_SCHEDULE_ENABLED }}
         with:
           inlineScript: bash .infra/scripts/set-function-app-settings.sh
       - name: Grant agent access to Foundry
