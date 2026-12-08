@@ -67,10 +67,11 @@ internal sealed class AgentScheduledTaskPlugin(
         [Description("Date in yyyy-MM-dd for Once")] string? date = null,
         [Description("English day names for Weekly")] string[]? daysOfWeek = null,
         [Description("Day 1 through 31 for Monthly")] int? dayOfMonth = null,
-        [Description("Last local date in yyyy-MM-dd for repeating tasks")] string? endDate = null)
+        [Description("Last local date in yyyy-MM-dd for repeating tasks")] string? endDate = null,
+        [Description("IANA time zone identifier, for example Europe/Berlin")] string? timeZone = null)
     {
         text = NormalizeText(text);
-        var schedule = ParseSchedule(kind, time, date, daysOfWeek, dayOfMonth, endDate);
+        var schedule = ParseSchedule(kind, time, date, daysOfWeek, dayOfMonth, endDate, timeZone);
         var now = timeProvider.GetUtcNow();
         var next = AgentScheduleCalculator.GetNextRun(schedule, now)
             ?? throw new InvalidOperationException("The schedule has no future run.");
@@ -81,7 +82,7 @@ internal sealed class AgentScheduledTaskPlugin(
             NextRunAt = next
         }, cancellationToken).ConfigureAwait(false);
 
-        var local = TimeZoneInfo.ConvertTime(next, timeZone);
+        var local = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZoneId));
         return FormattableString.Invariant($"The task was created. Its first run is at {local:yyyy-MM-dd HH:mm zzz} ({schedule.TimeZoneId}).");
     }
 
@@ -129,7 +130,7 @@ internal sealed class AgentScheduledTaskPlugin(
                 arguments.TryGetValue("dayOfMonth", out var day) && day.ValueKind is not JsonValueKind.Null
                     ? day.Deserialize<int>()
                     : null,
-                Read("endDate"));
+                Read("endDate"), Read("timeZone"));
         }
         else
         {
@@ -168,7 +169,7 @@ internal sealed class AgentScheduledTaskPlugin(
         return [.. preview];
     }
 
-    private AgentSchedule ParseSchedule(string? kind, string? time, string? date, string[]? days, int? day, string? endDate)
+    private AgentSchedule ParseSchedule(string? kind, string? time, string? date, string[]? days, int? day, string? endDate, string? zoneId)
     {
         if (Enum.GetNames<AgentScheduleKind>().Contains(kind, StringComparer.OrdinalIgnoreCase) is false ||
             Enum.TryParse<AgentScheduleKind>(kind, true, out var parsedKind) is false)
@@ -181,7 +182,13 @@ internal sealed class AgentScheduledTaskPlugin(
             throw new InvalidOperationException("Time must be in HH:mm format.");
         }
 
-        var schedule = new AgentSchedule(parsedKind, parsedTime, timeZone.Id)
+        var zone = timeZone;
+        if (zoneId is not null && TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out zone) is false)
+        {
+            throw new InvalidOperationException("TimeZone must be a recognized IANA time zone identifier, for example Europe/Berlin.");
+        }
+
+        var schedule = new AgentSchedule(parsedKind, parsedTime, zone.Id)
         {
             Date = ParseDate(date, "Date"),
             DaysOfWeek = days?.Select(ParseDay).ToArray() ?? [],

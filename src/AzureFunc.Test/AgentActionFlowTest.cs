@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Xunit;
 
@@ -736,28 +739,36 @@ public static class AgentActionFlowTest
     }
 
     [Theory]
-    [InlineData("Europe/Moscow", "Europe/Moscow")]
-    [InlineData("UnknownZone", "UTC")]
-    public static async Task SendAsync_ModelCreatesScheduledTask_ExpectWriteOnlyAfterConfirmation(string cachedZone, string expectedZone)
+    [InlineData("Europe/Moscow", null, "Europe/Moscow", "Moscow")]
+    [InlineData("UnknownZone", null, "UTC", "UTC")]
+    [InlineData("Europe/Moscow", "Europe/Berlin", "Europe/Berlin", "Berlin")]
+    public static async Task SendAsync_ModelCreatesScheduledTask_ExpectWriteOnlyAfterConfirmation(
+        string cachedZone, string? timeZone, string expectedZone, string expectedZoneLabel)
     {
         var store = new InMemoryAgentScheduledTaskStore();
         var entityStore = new InMemoryAgentEntityStore();
         var cancellationToken = TestContext.Current.CancellationToken;
         await entityStore.SaveAsync(User.TelegramUserId, [new(AgentEntityCache.UserTimeZoneKey, new(cachedZone))], cancellationToken);
 
-        var context = new FlowContext(
-            entityStore, store,
-            ToolCall("Schedule-create-scheduled-task",
-                JsonSerializer.Serialize(new { text = "Send my agenda", kind = "Weekly", time = "16:30", daysOfWeek = new[] { "Friday" } })),
-            Text("Scheduled"));
+        var arguments = JsonSerializer.Serialize(
+            new { text = "Send my agenda", kind = "Weekly", time = "16:30", daysOfWeek = new[] { "Friday" }, timeZone },
+            new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
+        var context = new FlowContext(entityStore, store, ToolCall("Schedule-create-scheduled-task", arguments), Text("Scheduled"));
 
-        var prepared = await context.Service.SendAsync(new(User, "Send my agenda every Friday at 16:30", "en"), cancellationToken);
-        var call = Assert.Single(prepared.Action!.Calls);
+        var request = "Send my agenda every Friday at 16:30" + (timeZone is null ? string.Empty : $" in {timeZone}");
+        var prepared = await context.Service.SendAsync(new(User, request, "en"), cancellationToken);
+        var action = Assert.IsType<AgentPendingAction>(prepared.Action);
+        var call = Assert.Single(action.Calls);
         Assert.Contains(new AgentActionArgument("taskText", "Send my agenda"), call.Arguments);
         Assert.Contains(new AgentActionArgument("scheduleZone", expectedZone), call.Arguments);
+        var factory = new ResourceManagerStringLocalizerFactory(
+            Options.Create(new LocalizationOptions { ResourcesPath = "Resources" }), NullLoggerFactory.Instance);
+        var localizer = factory.Create(AgentToolActionResource.BaseName, typeof(AgentToolActionPreview).Assembly.GetName().Name!);
+        var (rich, _) = AgentToolActionPreview.Build(action, localizer, "en");
+        Assert.Contains($">{expectedZoneLabel}</td>", rich);
         Assert.Empty(await store.GetAsync(User.TelegramUserId, cancellationToken));
 
-        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action.Id, "en", cancellationToken);
+        var outcome = await context.Service.ConfirmActionAsync(User, action.Id, "en", cancellationToken);
 
         Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
         var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));

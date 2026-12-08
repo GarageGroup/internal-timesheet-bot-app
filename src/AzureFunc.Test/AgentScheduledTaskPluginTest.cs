@@ -48,6 +48,33 @@ public static class AgentScheduledTaskPluginTest
         Assert.False(entry.GetProperty("IsPaused").GetBoolean());
     }
 
+    [Fact]
+    public static async Task CreateAsync_ExplicitTimeZone_ExpectStoredZoneAndLocalFirstRun()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+
+        var result = await plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken, timeZone: "Europe/Berlin");
+
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+        Assert.Equal("Europe/Berlin", task.Schedule.TimeZoneId);
+        Assert.Equal(Now.AddHours(3.5), task.NextRunAt);
+        Assert.Contains("2026-02-01 16:30 +01:00 (Europe/Berlin)", result);
+    }
+
+    [Fact]
+    public static async Task CreateAsync_UnknownTimeZone_ExpectError()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken, timeZone: "UnknownZone"));
+
+        Assert.Contains("IANA time zone identifier", error.Message);
+        Assert.Empty(await store.GetAsync(123, CancellationToken));
+    }
+
     [Theory]
     [InlineData("Invalid", "16:30", null, null, null, null, "Kind must")]
     [InlineData("Daily", "4:30", null, null, null, null, "HH:mm")]
