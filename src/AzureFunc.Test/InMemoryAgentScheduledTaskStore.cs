@@ -40,6 +40,11 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
+            if (tasks.Keys.Count(key => key.UserId == task.TelegramUserId) >= IAgentScheduledTaskStore.MaxTaskCount)
+            {
+                throw new InvalidOperationException(IAgentScheduledTaskStore.TaskLimitError);
+            }
+
             tasks.Add((task.TelegramUserId, task.Id), WithNewVersion(task));
         }
 

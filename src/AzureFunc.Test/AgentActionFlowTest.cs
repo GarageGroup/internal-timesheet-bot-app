@@ -721,6 +721,63 @@ public static class AgentActionFlowTest
         Assert.Empty(context.Rules.Rules);
     }
 
+    [Fact]
+    public static async Task SendAsync_ScheduleIsDisabled_ExpectNoScheduleFunctions()
+    {
+        var context = new FlowContext(Text("Hello"));
+
+        _ = await context.Service.SendAsync(new(User, "hello", "en"), TestContext.Current.CancellationToken);
+
+        using var request = JsonDocument.Parse(Assert.Single(context.Model.Requests).Body);
+        var functions = request.RootElement.GetProperty("tools").EnumerateArray()
+            .Select(static tool => tool.GetProperty("function").GetProperty("name").GetString()!);
+        Assert.Contains("Rules-save-user-rule", functions);
+        Assert.DoesNotContain(functions, static name => name.StartsWith("Schedule-", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Europe/Moscow", "Europe/Moscow")]
+    [InlineData("UnknownZone", "UTC")]
+    public static async Task SendAsync_ModelCreatesScheduledTask_ExpectWriteOnlyAfterConfirmation(string cachedZone, string expectedZone)
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var entityStore = new InMemoryAgentEntityStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await entityStore.SaveAsync(User.TelegramUserId, [new(AgentEntityCache.UserTimeZoneKey, new(cachedZone))], cancellationToken);
+
+        var context = new FlowContext(
+            entityStore, store,
+            ToolCall("Schedule-create-scheduled-task",
+                JsonSerializer.Serialize(new { text = "Send my agenda", kind = "Weekly", time = "16:30", daysOfWeek = new[] { "Friday" } })),
+            Text("Scheduled"));
+
+        var prepared = await context.Service.SendAsync(new(User, "Send my agenda every Friday at 16:30", "en"), cancellationToken);
+        var call = Assert.Single(prepared.Action!.Calls);
+        Assert.Contains(new AgentActionArgument("taskText", "Send my agenda"), call.Arguments);
+        Assert.Contains(new AgentActionArgument("scheduleZone", expectedZone), call.Arguments);
+        Assert.Empty(await store.GetAsync(User.TelegramUserId, cancellationToken));
+
+        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action.Id, "en", cancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal("Send my agenda", task.Text);
+        Assert.Equal([DayOfWeek.Friday], task.Schedule.DaysOfWeek);
+        Assert.Equal(expectedZone, task.Schedule.TimeZoneId);
+    }
+
+    [Fact]
+    public static async Task SendAsync_ModelListsScheduledTasks_ExpectNoConfirmation()
+    {
+        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(),
+            ToolCall("Schedule-list-scheduled-tasks", "{}"), Text("There are no scheduled tasks."));
+
+        var reply = await context.Service.SendAsync(new(User, "List my scheduled tasks", "en"), TestContext.Current.CancellationToken);
+
+        Assert.Null(reply.Action);
+        Assert.Equal("There are no scheduled tasks.", reply.Text);
+    }
+
     private static string ReadSystemPrompt(string requestBody)
     {
         using var document = JsonDocument.Parse(requestBody);
@@ -794,6 +851,12 @@ public static class AgentActionFlowTest
 
         // A context with the entity store of another one is the bot after a restart: the memory is empty, the storage is not
         internal FlowContext(InMemoryAgentEntityStore entityStore, params string[] modelResponses)
+            : this(entityStore, null, modelResponses)
+        {
+        }
+
+        internal FlowContext(
+            InMemoryAgentEntityStore entityStore, InMemoryAgentScheduledTaskStore? scheduledTasks, params string[] modelResponses)
         {
             EntityStore = entityStore;
             var responses = new Queue<string>(modelResponses);
@@ -839,7 +902,8 @@ public static class AgentActionFlowTest
                 },
                 Time,
                 NullLogger.Instance,
-                Rules);
+                Rules,
+                scheduledTasks);
         }
 
         internal InMemoryAgentUserRuleStore Rules { get; } = new();

@@ -34,6 +34,7 @@ internal static partial class AgentOptionReader
             {
                 ScheduledTaskTableName = ReadScheduledTaskTableName(section["Storage:ScheduledTaskTableName"])
             },
+            ScheduleEnabled = ReadScheduleEnabled(section["Schedule:Enabled"]),
             Tools = tools,
             SignIn = signIn,
             Voice = ReadVoice(section.GetSection("Voice")),
@@ -41,6 +42,13 @@ internal static partial class AgentOptionReader
             Health = ReadHealth(section.GetSection("Health"))
         };
     }
+
+    private static bool ReadScheduleEnabled(string? value)
+        =>
+        value is null ? false :
+        bool.TryParse(value, out var enabled)
+            ? enabled
+            : throw new InvalidOperationException("Agent:Schedule:Enabled must be a boolean.");
 
     private static string ReadScheduledTaskTableName(string? value)
     {

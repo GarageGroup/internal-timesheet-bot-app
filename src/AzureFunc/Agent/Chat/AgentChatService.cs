@@ -30,7 +30,8 @@ internal sealed class AgentChatService(
     AgentChatServiceOption option,
     TimeProvider timeProvider,
     ILogger logger,
-    IAgentUserRuleStore? userRuleStore = null)
+    IAgentUserRuleStore? userRuleStore = null,
+    IAgentScheduledTaskStore? scheduledTaskStore = null)
     : IAgentChatService
 {
     private const int MaxToolResultLength = 4000;
@@ -44,7 +45,8 @@ internal sealed class AgentChatService(
                 AgentChatFailureCode.MessageTooLong, $"Message text must not exceed {option.Message.MaxTextLength} characters.");
         }
 
-        await using var toolSet = await LoadToolsAsync(request.User, cancellationToken).ConfigureAwait(false);
+        var schedule = await CreateSchedulePluginAsync(request.User, request.Locale, cancellationToken).ConfigureAwait(false);
+        await using var toolSet = await LoadToolsAsync(request.User, schedule, cancellationToken).ConfigureAwait(false);
 
         // The buttons of a confirmation card are removed by the answer to any message. So an action that the user
         // has not confirmed before sending another message is cancelled: it must not be executed later out of sight
@@ -61,7 +63,7 @@ internal sealed class AgentChatService(
             text = text.Length is 0 ? ImageWithoutCommentText : ImageNotePrefix + text;
         }
 
-        return await RunTurnAsync(request.User, toolSet, text, request.Locale, cancellationToken, request.Image).ConfigureAwait(false);
+        return await RunTurnAsync(request.User, toolSet, text, request.Locale, schedule, cancellationToken, request.Image).ConfigureAwait(false);
     }
 
     public async ValueTask<string?> FindPendingActionIdAsync(AgentUserContext user, CancellationToken cancellationToken)
@@ -74,7 +76,8 @@ internal sealed class AgentChatService(
         AgentUserContext user, string actionId, string locale, CancellationToken cancellationToken)
     {
         // The tools are loaded first: if the user has to sign in again, the action stays available
-        await using var toolSet = await LoadToolsAsync(user, cancellationToken).ConfigureAwait(false);
+        var schedule = await CreateSchedulePluginAsync(user, locale, cancellationToken).ConfigureAwait(false);
+        await using var toolSet = await LoadToolsAsync(user, schedule, cancellationToken).ConfigureAwait(false);
 
         var action = await actionStore.TakeAsync(user.TelegramUserId, actionId, cancellationToken).ConfigureAwait(false);
         if (action is null || action.Calls.Length is 0 || action.ExpiresAt <= timeProvider.GetUtcNow())
@@ -84,7 +87,7 @@ internal sealed class AgentChatService(
 
         // The calls do not depend on each other, so they run in parallel and a failed one does not stop the rest
         var results = await Task.WhenAll(
-            action.Calls.Select(call => InvokeCallAsync(toolSet, user, call, cancellationToken))).ConfigureAwait(false);
+            action.Calls.Select(call => InvokeCallAsync(toolSet, user, call, schedule, cancellationToken))).ConfigureAwait(false);
 
         var succeededCount = results.Count(static result => result.IsSucceeded);
         var status = succeededCount switch
@@ -102,7 +105,7 @@ internal sealed class AgentChatService(
 
         try
         {
-            var reply = await RunTurnAsync(user, toolSet, eventText, locale, cancellationToken).ConfigureAwait(false);
+            var reply = await RunTurnAsync(user, toolSet, eventText, locale, schedule, cancellationToken).ConfigureAwait(false);
             return new(status, action, reply)
             {
                 UserSettingsChanged = userSettingsChanged || reply.UserSettingsChanged
@@ -142,14 +145,33 @@ internal sealed class AgentChatService(
         return new(AgentActionStatus.Cancelled, action);
     }
 
-    // The functions that change the rules of the user are tools like the others: they are confirmed with the same button
-    private async ValueTask<AgentToolSet> LoadToolsAsync(AgentUserContext user, CancellationToken cancellationToken)
+    private async ValueTask<AgentScheduledTaskPlugin?> CreateSchedulePluginAsync(
+        AgentUserContext user, string locale, CancellationToken cancellationToken)
+    {
+        if (scheduledTaskStore is null)
+        {
+            return null;
+        }
+
+        var zoneId = await entityCache.FindUserTimeZoneAsync(user.TelegramUserId, cancellationToken).ConfigureAwait(false);
+        var zone = zoneId is not null && TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var found)
+            ? found
+            : option.Message.TimeZone;
+
+        return new(scheduledTaskStore, user.TelegramUserId, user.TelegramChatId, locale, zone, timeProvider);
+    }
+
+    private async ValueTask<AgentToolSet> LoadToolsAsync(
+        AgentUserContext user, AgentScheduledTaskPlugin? schedule, CancellationToken cancellationToken)
     {
         var toolSet = await toolLoader.LoadAsync(user, cancellationToken).ConfigureAwait(false);
 
-        return userRuleStore is null
-            ? toolSet
-            : toolSet.With(AgentUserRulePlugin.Create(userRuleStore, user.TelegramUserId, timeProvider));
+        if (userRuleStore is not null)
+        {
+            toolSet = toolSet.With(AgentUserRulePlugin.Create(userRuleStore, user.TelegramUserId, timeProvider));
+        }
+
+        return schedule is null ? toolSet : toolSet.With(schedule.CreatePlugin());
     }
 
     // The rules go after the system prompt and only into the prompt of their owner
@@ -186,6 +208,7 @@ internal sealed class AgentChatService(
         AgentToolSet toolSet,
         string text,
         string locale,
+        AgentScheduledTaskPlugin? schedule,
         CancellationToken cancellationToken,
         AgentChatImage? image = null)
     {
@@ -193,7 +216,7 @@ internal sealed class AgentChatService(
         kernel.Plugins.AddRange(toolSet.Plugins);
 
         var filter = new AgentToolInvocationFilter(
-            option.NoConfirmationFunctions, option.UserSettingsFunctions, entityCache, user.TelegramUserId, logger);
+            option.NoConfirmationFunctions, option.UserSettingsFunctions, entityCache, user.TelegramUserId, logger, schedule);
         kernel.AutoFunctionInvocationFilters.Add(filter);
 
         var history = new ChatHistory(await BuildPromptAsync(user, locale, cancellationToken).ConfigureAwait(false));
@@ -321,12 +344,14 @@ internal sealed class AgentChatService(
 
         return toolSet.Plugins
             .SelectMany(static plugin => plugin.Select(function => (plugin.Name, function.Name)))
-            .Where(function => AgentToolInvocationFilter.RequiresConfirmation(option.NoConfirmationFunctions, function.Item1, function.Item2))
+            .Where(function => AgentToolInvocationFilter.RequiresConfirmation(
+                option.NoConfirmationFunctions, function.Item1, function.Item2, scheduledTaskStore is not null))
             .Any(function => reply.Contains(function.Item2, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<CallResult> InvokeCallAsync(
-        AgentToolSet toolSet, AgentUserContext user, AgentActionCall call, CancellationToken cancellationToken)
+        AgentToolSet toolSet, AgentUserContext user, AgentActionCall call, AgentScheduledTaskPlugin? schedule,
+        CancellationToken cancellationToken)
     {
         var function = toolSet.Plugins
             .FirstOrDefault(plugin => string.Equals(plugin.Name, call.ToolName, StringComparison.Ordinal))?
@@ -339,6 +364,13 @@ internal sealed class AgentChatService(
 
         try
         {
+            if (schedule is not null && call.ToolName is AgentScheduledTaskPlugin.PluginName &&
+                call.FunctionName is AgentScheduledTaskPlugin.CreateFunctionName &&
+                call.Arguments.FirstOrDefault(static argument => argument.Name is "scheduleZone") is { } zone)
+            {
+                function = schedule.WithTimeZone(TimeZoneInfo.FindSystemTimeZoneById(zone.Value)).CreatePlugin()[call.FunctionName];
+            }
+
             var result = await function.InvokeAsync(new Kernel(), ReadArguments(call.ArgumentsJson), cancellationToken).ConfigureAwait(false);
             var resultText = result.ToString();
 

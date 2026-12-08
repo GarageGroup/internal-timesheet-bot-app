@@ -20,6 +20,8 @@ internal sealed record class AgentOption
 
     public AgentPromptOption Prompt { get; init; } = new();
 
+    public bool ScheduleEnabled { get; init; }
+
     public AgentHealthOption Health { get; init; } = new();
 }
 

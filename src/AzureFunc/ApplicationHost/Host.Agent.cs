@@ -206,7 +206,8 @@ partial class ApplicationHost
             },
             timeProvider: timeProvider,
             logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentChatService>(),
-            userRuleStore: userRuleStore);
+            userRuleStore: userRuleStore,
+            scheduledTaskStore: option.ScheduleEnabled ? serviceProvider.GetRequiredService<IAgentScheduledTaskStore>() : null);
 
 #pragma warning disable SKEXP0010
         var voiceTranscriber = option.Voice is null
