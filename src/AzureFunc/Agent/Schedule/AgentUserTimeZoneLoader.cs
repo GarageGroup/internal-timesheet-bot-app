@@ -9,7 +9,7 @@ using Microsoft.SemanticKernel;
 
 namespace GarageGroup.Internal.Timesheet;
 
-// A scheduled task keeps the time zone of the user's Outlook. The bot learns it from a calendar result and remembers it,
+// A scheduled request keeps the time zone of the user's Outlook. The bot learns it from a calendar result and remembers it,
 // so a user who has never asked the bot about meetings has none yet. Then the bot asks the calendar itself
 internal static class AgentUserTimeZoneLoader
 {
@@ -63,8 +63,8 @@ internal static class AgentUserTimeZoneLoader
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                // The task is shown with the default time zone, and the user can name another one
-                logger.LogWarning(exception, "Failed to get the time zone of the user from the calendar for a scheduled task");
+                // The request is shown with the default time zone, and the user can name another one
+                logger.LogWarning(exception, "Failed to get the time zone of the user from the calendar for a scheduled request");
                 return null;
             }
 

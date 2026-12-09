@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace GarageGroup.Internal.Timesheet;
 
-internal sealed record class AgentScheduledTask(
+internal sealed record class AgentScheduledRequest(
     string Id, long TelegramUserId, long TelegramChatId, string Text, AgentSchedule Schedule, DateTimeOffset CreatedAt)
 {
     public string Locale { get; init; } = "ru";
@@ -14,7 +14,7 @@ internal sealed record class AgentScheduledTask(
 
     public string? Version { get; init; }
 
-    // Every new task must get its identifier from CreateId.
+    // Every new request must get its identifier from CreateId.
     public static string CreateId()
         =>
         Guid.NewGuid().ToString("N");

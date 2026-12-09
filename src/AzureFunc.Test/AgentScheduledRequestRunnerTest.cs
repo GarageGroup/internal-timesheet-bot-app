@@ -8,12 +8,12 @@ using Xunit;
 
 namespace GarageGroup.Internal.Timesheet.Test;
 
-public static class AgentScheduledTaskRunnerTest
+public static class AgentScheduledRequestRunnerTest
 {
     private const string Header = "⏰ Read &lt;today&#39;s&gt; report\n";
 
-    private static readonly AgentScheduledTask TaskToRun = new(
-        "task1", 15, 27, "Read <today's> report",
+    private static readonly AgentScheduledRequest RequestToRun = new(
+        "request1", 15, 27, "Read <today's> report",
         new(AgentScheduleKind.Daily, new(10, 0), "UTC"), DateTimeOffset.UnixEpoch)
     {
         Locale = "en",
@@ -27,17 +27,17 @@ public static class AgentScheduledTaskRunnerTest
         var status = await fixture.RunAsync();
         var request = Assert.Single(fixture.Chat.Requests);
 
-        Assert.Equal(AgentScheduledTaskRunStatus.Sent, status);
+        Assert.Equal(AgentScheduledRequestRunStatus.Sent, status);
         Assert.True(request.IsScheduledRun);
         Assert.Equal(new(15, 27), request.User);
         Assert.Equal("en", request.Locale);
         Assert.Contains("NOTHING_TO_SEND", request.Text);
-        Assert.EndsWith(TaskToRun.Text, request.Text);
+        Assert.EndsWith(RequestToRun.Text, request.Text);
         var message = Assert.Single(fixture.Sender.Messages);
         Assert.Equal(27, message.ChatId);
         Assert.Equal(Header + "Answer: <b>two</b>", message.Html);
         Assert.Equal(
-            "[System event, not a user message] The scheduled task with the following text has run and its answer was sent to the user:\n" + TaskToRun.Text,
+            "[System event, not a user message] The scheduled request with the following text has run and its answer was sent to the user:\n" + RequestToRun.Text,
             Assert.Single(fixture.History.UserTexts));
         Assert.Equal("Answer: <b>two</b>", Assert.Single(fixture.History.Answers));
     }
@@ -46,9 +46,9 @@ public static class AgentScheduledTaskRunnerTest
     public static async Task RunAsync_LongMultilineTaskAndRichAnswer_ExpectShortHeaderInRichMessage()
     {
         var fixture = new Fixture(new("<p>Report</p>"));
-        var task = TaskToRun with { Text = "Read\n" + new string('x', 70) };
+        var request = RequestToRun with { Text = "Read\n" + new string('x', 70) };
 
-        Assert.Equal(AgentScheduledTaskRunStatus.Sent, await fixture.RunAsync(task));
+        Assert.Equal(AgentScheduledRequestRunStatus.Sent, await fixture.RunAsync(request));
         Assert.Equal(
             "<p>⏰ Read " + new string('x', 54) + "…</p><p>Report</p>",
             WebUtility.HtmlDecode(Assert.Single(fixture.Sender.Messages).Html));
@@ -61,7 +61,7 @@ public static class AgentScheduledTaskRunnerTest
     {
         var fixture = new Fixture(new(text));
 
-        Assert.Equal(AgentScheduledTaskRunStatus.NothingToSend, await fixture.RunAsync());
+        Assert.Equal(AgentScheduledRequestRunStatus.NothingToSend, await fixture.RunAsync());
         Assert.Empty(fixture.Sender.Messages);
         Assert.Empty(fixture.History.Answers);
     }
@@ -71,10 +71,10 @@ public static class AgentScheduledTaskRunnerTest
     {
         var fixture = new Fixture(new(string.Empty, new("action1", new(15, 27), [], DateTimeOffset.UnixEpoch)));
 
-        Assert.Equal(AgentScheduledTaskRunStatus.Sent, await fixture.RunAsync());
+        Assert.Equal(AgentScheduledRequestRunStatus.Sent, await fixture.RunAsync());
         Assert.Empty(fixture.Chat.Confirmed);
         Assert.Empty(fixture.Chat.Cancelled);
-        Assert.Equal(Header + "The scheduled task tried to change data. To make this change, ask me in the chat.",
+        Assert.Equal(Header + "The scheduled request tried to change data. To make this change, ask me in the chat.",
             Assert.Single(fixture.Sender.Messages).Html);
         Assert.Empty(fixture.History.Answers);
     }
@@ -84,19 +84,19 @@ public static class AgentScheduledTaskRunnerTest
     {
         var fixture = new Fixture(new(string.Empty)) { Chat = { Failure = new AgentUserNotSignedInException("test") } };
         var token = TestContext.Current.CancellationToken;
-        await fixture.Store.AddAsync(TaskToRun, token);
+        await fixture.Store.AddAsync(RequestToRun, token);
 
-        Assert.Equal(AgentScheduledTaskRunStatus.SignInRequired, await fixture.RunAsync());
-        var task = Assert.Single(await fixture.Store.GetAsync(TaskToRun.TelegramUserId, token));
-        Assert.True(task.IsPaused);
-        Assert.Null(task.NextRunAt);
-        Assert.Equal(Header + "The scheduled task is paused. Sign in, then ask me in the chat to resume it.",
+        Assert.Equal(AgentScheduledRequestRunStatus.SignInRequired, await fixture.RunAsync());
+        var request = Assert.Single(await fixture.Store.GetAsync(RequestToRun.TelegramUserId, token));
+        Assert.True(request.IsPaused);
+        Assert.Null(request.NextRunAt);
+        Assert.Equal(Header + "The scheduled request is paused. Sign in, then ask me in the chat to resume it.",
             Assert.Single(fixture.Sender.Messages).Html);
     }
 
     [Theory]
-    [InlineData("en-US", "The scheduled task could not be run this time.")]
-    [InlineData("ru-RU", "В этот раз выполнить запланированную задачу не удалось.")]
+    [InlineData("en-US", "The scheduled request could not be run this time.")]
+    [InlineData("ru-RU", "В этот раз выполнить запрос по расписанию не удалось.")]
     public static async Task RunAsync_AgentFails_ExpectLocalizedNotice(string locale, string expected)
     {
         var fixture = new Fixture(new(string.Empty))
@@ -104,7 +104,7 @@ public static class AgentScheduledTaskRunnerTest
             Chat = { Failure = new AgentChatException(AgentChatFailureCode.Unknown, "test failure") }
         };
 
-        Assert.Equal(AgentScheduledTaskRunStatus.Failed, await fixture.RunAsync(TaskToRun with { Locale = locale }));
+        Assert.Equal(AgentScheduledRequestRunStatus.Failed, await fixture.RunAsync(RequestToRun with { Locale = locale }));
         Assert.Equal(WebUtility.HtmlDecode(Header) + expected, WebUtility.HtmlDecode(Assert.Single(fixture.Sender.Messages).Html));
     }
 
@@ -113,7 +113,7 @@ public static class AgentScheduledTaskRunnerTest
     {
         var fixture = new Fixture(new("Answer")) { Sender = { Fail = true } };
 
-        Assert.Equal(AgentScheduledTaskRunStatus.Failed, await fixture.RunAsync());
+        Assert.Equal(AgentScheduledRequestRunStatus.Failed, await fixture.RunAsync());
         Assert.Equal(2, fixture.Sender.Messages.Count);
         Assert.Empty(fixture.History.Answers);
     }
@@ -124,14 +124,14 @@ public static class AgentScheduledTaskRunnerTest
 
         public FakeSender Sender { get; } = new();
 
-        public InMemoryAgentScheduledTaskStore Store { get; } = new();
+        public InMemoryAgentScheduledRequestStore Store { get; } = new();
 
         public FakeHistory History { get; } = new();
 
-        public ValueTask<AgentScheduledTaskRunStatus> RunAsync(AgentScheduledTask? task = null)
+        public ValueTask<AgentScheduledRequestRunStatus> RunAsync(AgentScheduledRequest? request = null)
             =>
-            new AgentScheduledTaskRunner(Chat, Sender, Store, History, new(TimeZoneInfo.Utc, 1000, 4), NullLogger.Instance)
-                .RunAsync(task ?? TaskToRun, TestContext.Current.CancellationToken);
+            new AgentScheduledRequestRunner(Chat, Sender, Store, History, new(TimeZoneInfo.Utc, 1000, 4), NullLogger.Instance)
+                .RunAsync(request ?? RequestToRun, TestContext.Current.CancellationToken);
     }
 
     private sealed class FakeChatService(AgentChatReply reply) : IAgentChatService
@@ -169,7 +169,7 @@ public static class AgentScheduledTaskRunnerTest
             throw new NotSupportedException();
     }
 
-    private sealed class FakeSender : IAgentScheduledTaskSender
+    private sealed class FakeSender : IAgentScheduledRequestSender
     {
         public bool Fail { get; set; }
 

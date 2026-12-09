@@ -20,8 +20,6 @@ internal sealed record class AgentOption
 
     public AgentPromptOption Prompt { get; init; } = new();
 
-    public bool ScheduleEnabled { get; init; }
-
     public AgentHealthOption Health { get; init; } = new();
 }
 
@@ -62,13 +60,13 @@ internal sealed record class AgentMessageOption(TimeZoneInfo TimeZone, int MaxTe
 
 internal sealed record class AgentStorageOption(string ConnectionString, string ConversationTableName)
 {
-    internal const string DefaultScheduledTaskTableName = "TimesheetBotAgentScheduledTask";
+    internal const string DefaultScheduledRequestTableName = "TimesheetBotAgentScheduledRequest";
 
     public string ActionTableName { get; init; } = "TimesheetBotAgentAction";
 
     public string UserRuleTableName { get; init; } = "TimesheetBotAgentUserRule";
 
-    public string ScheduledTaskTableName { get; init; } = DefaultScheduledTaskTableName;
+    public string ScheduledRequestTableName { get; init; } = DefaultScheduledRequestTableName;
 
     public string EntityTableName { get; init; } = "TimesheetBotAgentEntity";
 }

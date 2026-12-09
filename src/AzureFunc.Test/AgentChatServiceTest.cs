@@ -110,7 +110,7 @@ public static class AgentChatServiceTest
             KernelPluginFactory.CreateFromFunctions("Writes", [write])
         ]);
         var service = CreateService(
-            chatCompletion, historyStore, tools, new InMemoryAgentScheduledTaskStore(),
+            chatCompletion, historyStore, tools, new InMemoryAgentScheduledRequestStore(),
             new HashSet<string> { AgentToolInvocationFilter.GetKey("Reads", "*") },
             new HashSet<string> { AgentToolInvocationFilter.GetKey("Reads", "update-profile") });
 
@@ -187,7 +187,7 @@ public static class AgentChatServiceTest
 
     private static AgentChatService CreateService(
         FakeChatCompletionService chatCompletion, FakeHistoryStore historyStore, FakeToolLoader? toolLoader = null,
-        IAgentScheduledTaskStore? scheduleStore = null, IReadOnlySet<string>? noConfirmation = null,
+        IAgentScheduledRequestStore? scheduleStore = null, IReadOnlySet<string>? noConfirmation = null,
         IReadOnlySet<string>? userSettings = null)
         =>
         new(

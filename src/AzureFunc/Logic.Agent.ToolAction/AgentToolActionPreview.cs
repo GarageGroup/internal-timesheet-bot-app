@@ -59,7 +59,7 @@ internal static partial class AgentToolActionPreview
                 var oldLabel = row.OldLabel is null ? null : "<s>" + WebUtility.HtmlEncode(row.OldLabel) + "</s>";
                 var oldValue = row.OldValue is null ? null : "<s>" + WebUtility.HtmlEncode(row.OldValue) + "</s>";
 
-                // A value that is removed, such as the date of a task that becomes a repeating one, has no new value under it
+                // A value that is removed, such as the date of a request that becomes a repeating one, has no new value under it
                 var isRemoved = value.Length is 0;
 
                 _ = rich
@@ -137,10 +137,10 @@ internal static partial class AgentToolActionPreview
             var newRow = newRows.FirstOrDefault(row => string.Equals(row.Name, oldRow.Name, StringComparison.Ordinal));
             if (newRow is null)
             {
-                // The card of a changed scheduled task has all its new values, so a value that is not among them is removed.
+                // The card of a changed scheduled request has all its new values, so a value that is not among them is removed.
                 // Any other update passes only what changes, and a value that is not passed stays
                 rows.Add(
-                    action.FunctionName is AgentScheduledTaskPlugin.UpdateFunctionName
+                    action.FunctionName is AgentScheduledRequestPlugin.UpdateFunctionName
                         ? oldRow with { Value = string.Empty, OldValue = oldRow.Value }
                         : oldRow);
                 continue;
@@ -255,7 +255,7 @@ internal static partial class AgentToolActionPreview
 
     private static string GetValue(AgentActionArgument argument, IStringLocalizer localizer, string locale)
     {
-        if (argument.Name is "taskText")
+        if (argument.Name is "requestText")
         {
             return argument.Value;
         }

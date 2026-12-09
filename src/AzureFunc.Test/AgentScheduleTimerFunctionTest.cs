@@ -20,7 +20,7 @@ public static class AgentScheduleTimerFunctionTest
         var dispatcher = new FakeDispatcher();
         using var provider = new ServiceCollection()
             .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
-            .AddSingleton<IAgentScheduledTaskDispatcher>(dispatcher)
+            .AddSingleton<IAgentScheduledRequestDispatcher>(dispatcher)
             .BuildServiceProvider();
 
         using var cancellation = new CancellationTokenSource();
@@ -31,14 +31,14 @@ public static class AgentScheduleTimerFunctionTest
         Assert.Equal([cancellation.Token], dispatcher.Tokens);
     }
 
-    private sealed class FakeDispatcher : IAgentScheduledTaskDispatcher
+    private sealed class FakeDispatcher : IAgentScheduledRequestDispatcher
     {
         public List<CancellationToken> Tokens { get; } = [];
 
-        public ValueTask<AgentScheduledTaskDispatchResult> RunDueAsync(CancellationToken cancellationToken)
+        public ValueTask<AgentScheduledRequestDispatchResult> RunDueAsync(CancellationToken cancellationToken)
         {
             Tokens.Add(cancellationToken);
-            return new(new AgentScheduledTaskDispatchResult(1, 2, 3, 4));
+            return new(new AgentScheduledRequestDispatchResult(1, 2, 3, 4));
         }
     }
 

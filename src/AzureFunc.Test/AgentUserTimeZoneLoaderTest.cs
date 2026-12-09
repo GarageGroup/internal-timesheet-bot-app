@@ -8,7 +8,7 @@ using Xunit;
 
 namespace GarageGroup.Internal.Timesheet.Test;
 
-// A scheduled task of a user the bot has never read the calendar for gets the time zone the bot reads from the calendar itself
+// A scheduled request of a user the bot has never read the calendar for gets the time zone the bot reads from the calendar itself
 public static class AgentUserTimeZoneLoaderTest
 {
     private const long UserId = 15;
@@ -78,13 +78,13 @@ public static class AgentUserTimeZoneLoaderTest
     [Theory]
     [InlineData(null, "Asia/Jerusalem")]
     [InlineData("Europe/Berlin", "Europe/Berlin")]
-    public static async Task Filter_ModelCreatesScheduledTask_ExpectCalendarTimeZoneUnlessUserNamedOne(string? timeZone, string expectedZone)
+    public static async Task Filter_ModelCreatesScheduledRequest_ExpectCalendarTimeZoneUnlessUserNamedOne(string? timeZone, string expectedZone)
     {
         var calls = new List<(string From, string To)>();
         var kernel = CreateKernel(calls, MeetingsJson);
 
-        var schedule = new AgentScheduledTaskPlugin(
-            new InMemoryAgentScheduledTaskStore(), UserId, UserId, "en", TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow"), new FixedTime());
+        var schedule = new AgentScheduledRequestPlugin(
+            new InMemoryAgentScheduledRequestStore(), UserId, UserId, "en", TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow"), new FixedTime());
         kernel.Plugins.Add(schedule.CreatePlugin());
 
         var filter = new AgentToolInvocationFilter(
@@ -95,7 +95,7 @@ public static class AgentUserTimeZoneLoaderTest
             NullLogger.Instance,
             schedule);
 
-        var function = kernel.Plugins.GetFunction(AgentScheduledTaskPlugin.PluginName, AgentScheduledTaskPlugin.CreateFunctionName);
+        var function = kernel.Plugins.GetFunction(AgentScheduledRequestPlugin.PluginName, AgentScheduledRequestPlugin.CreateFunctionName);
         var arguments = new KernelArguments { ["text"] = "Send my agenda", ["time"] = "16:30" };
         if (timeZone is not null)
         {
