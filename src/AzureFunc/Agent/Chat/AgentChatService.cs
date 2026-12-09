@@ -39,22 +39,27 @@ internal sealed class AgentChatService(
     public async ValueTask<AgentChatReply> SendAsync(AgentChatRequest request, CancellationToken cancellationToken)
     {
         var text = request.Text.Trim();
-        if (text.Length > option.Message.MaxTextLength)
+        if (request.IsScheduledRun is false && text.Length > option.Message.MaxTextLength)
         {
             throw new AgentChatException(
                 AgentChatFailureCode.MessageTooLong, $"Message text must not exceed {option.Message.MaxTextLength} characters.");
         }
 
-        var schedule = await CreateSchedulePluginAsync(request.User, request.Locale, cancellationToken).ConfigureAwait(false);
-        await using var toolSet = await LoadToolsAsync(request.User, schedule, cancellationToken).ConfigureAwait(false);
+        var schedule = request.IsScheduledRun
+            ? null
+            : await CreateSchedulePluginAsync(request.User, request.Locale, cancellationToken).ConfigureAwait(false);
+        await using var toolSet = await LoadToolsAsync(request.User, schedule, cancellationToken, request.IsScheduledRun).ConfigureAwait(false);
 
-        // The buttons of a confirmation card are removed by the answer to any message. So an action that the user
-        // has not confirmed before sending another message is cancelled: it must not be executed later out of sight
-        foreach (var actionId in await actionStore.FindIdsAsync(request.User.TelegramUserId, cancellationToken).ConfigureAwait(false))
+        if (request.IsScheduledRun is false)
         {
-            _ = await CancelActionAsync(
-                request.User, actionId, "The user has sent another message instead of confirming the prepared actions", cancellationToken)
-                .ConfigureAwait(false);
+            // The buttons of a confirmation card are removed by the answer to any message. So an action that the user
+            // has not confirmed before sending another message is cancelled: it must not be executed later out of sight
+            foreach (var actionId in await actionStore.FindIdsAsync(request.User.TelegramUserId, cancellationToken).ConfigureAwait(false))
+            {
+                _ = await CancelActionAsync(
+                    request.User, actionId, "The user has sent another message instead of confirming the prepared actions", cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         if (request.Image is not null)
@@ -63,7 +68,7 @@ internal sealed class AgentChatService(
             text = text.Length is 0 ? ImageWithoutCommentText : ImageNotePrefix + text;
         }
 
-        return await RunTurnAsync(request.User, toolSet, text, request.Locale, schedule, cancellationToken, request.Image).ConfigureAwait(false);
+        return await RunTurnAsync(request.User, toolSet, text, request.Locale, schedule, cancellationToken, request.Image, request.IsScheduledRun).ConfigureAwait(false);
     }
 
     public async ValueTask<string?> FindPendingActionIdAsync(AgentUserContext user, CancellationToken cancellationToken)
@@ -162,11 +167,11 @@ internal sealed class AgentChatService(
     }
 
     private async ValueTask<AgentToolSet> LoadToolsAsync(
-        AgentUserContext user, AgentScheduledTaskPlugin? schedule, CancellationToken cancellationToken)
+        AgentUserContext user, AgentScheduledTaskPlugin? schedule, CancellationToken cancellationToken, bool isScheduledRun = false)
     {
         var toolSet = await toolLoader.LoadAsync(user, cancellationToken).ConfigureAwait(false);
 
-        if (userRuleStore is not null)
+        if (isScheduledRun is false && userRuleStore is not null)
         {
             toolSet = toolSet.With(AgentUserRulePlugin.Create(userRuleStore, user.TelegramUserId, timeProvider));
         }
@@ -175,10 +180,10 @@ internal sealed class AgentChatService(
     }
 
     // The rules go after the system prompt and only into the prompt of their owner
-    private async ValueTask<string> BuildPromptAsync(AgentUserContext user, string locale, CancellationToken cancellationToken)
+    private async ValueTask<string> BuildPromptAsync(AgentUserContext user, string locale, CancellationToken cancellationToken, bool isScheduledRun)
     {
         var template = await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false);
-        var prompt = AgentSchedulePrompt.Apply(template, scheduledTaskStore is not null, logger);
+        var prompt = AgentSchedulePrompt.Apply(template, isScheduledRun is false && scheduledTaskStore is not null, logger);
         if (userRuleStore is null)
         {
             return prompt;
@@ -211,17 +216,34 @@ internal sealed class AgentChatService(
         string locale,
         AgentScheduledTaskPlugin? schedule,
         CancellationToken cancellationToken,
-        AgentChatImage? image = null)
+        AgentChatImage? image = null,
+        bool isScheduledRun = false)
     {
         var kernel = kernelFactory.Create();
-        kernel.Plugins.AddRange(toolSet.Plugins);
+        if (isScheduledRun)
+        {
+            foreach (var plugin in toolSet.Plugins)
+            {
+                var functions = plugin.Where(function => option.UserSettingsFunctions.Contains(
+                    AgentToolInvocationFilter.GetKey(plugin.Name, function.Name)) is false).ToArray();
+
+                if (functions.Length > 0)
+                {
+                    kernel.Plugins.Add(KernelPluginFactory.CreateFromFunctions(plugin.Name, plugin.Description, functions));
+                }
+            }
+        }
+        else
+        {
+            kernel.Plugins.AddRange(toolSet.Plugins);
+        }
 
         var filter = new AgentToolInvocationFilter(
             option.NoConfirmationFunctions, option.UserSettingsFunctions, entityCache, user.TelegramUserId, logger, schedule);
         kernel.AutoFunctionInvocationFilters.Add(filter);
 
-        var history = new ChatHistory(await BuildPromptAsync(user, locale, cancellationToken).ConfigureAwait(false));
-        var storedMessages = await historyStore.GetAsync(
+        var history = new ChatHistory(await BuildPromptAsync(user, locale, cancellationToken, isScheduledRun).ConfigureAwait(false));
+        var storedMessages = isScheduledRun ? [] : await historyStore.GetAsync(
             user, option.Message.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
 
         foreach (var message in storedMessages)
@@ -245,20 +267,20 @@ internal sealed class AgentChatService(
             history.AddUserMessage([new TextContent(text), new ImageContent(image.Data, image.MimeType)]);
         }
 
-        var reply = await GetReplyAsync(kernel, history, cancellationToken).ConfigureAwait(false);
+        var reply = await GetReplyAsync(kernel, history, cancellationToken, isScheduledRun).ConfigureAwait(false);
 
         // The model sometimes writes the calls as text instead of calling the functions, copying the notes about
         // prepared actions from the history. Then nothing is prepared and the user gets no buttons, so the model is
         // told about it and asked once more; a second such answer is not shown to the user
-        if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, toolSet))
+        if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, kernel.Plugins))
         {
             logger.LogWarning("The chat model has described the actions as text instead of calling the functions");
 
             history.AddAssistantMessage(reply!);
             history.AddUserMessage(CallsAsTextEvent);
 
-            reply = await GetReplyAsync(kernel, history, cancellationToken).ConfigureAwait(false);
-            if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, toolSet))
+            reply = await GetReplyAsync(kernel, history, cancellationToken, isScheduledRun).ConfigureAwait(false);
+            if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, kernel.Plugins))
             {
                 throw new AgentChatException(
                     AgentChatFailureCode.Unknown, "The chat model has described the actions as text instead of calling the functions.");
@@ -272,6 +294,12 @@ internal sealed class AgentChatService(
                 User: user,
                 Calls: [.. filter.CapturedCalls],
                 ExpiresAt: timeProvider.GetUtcNow().Add(option.ActionTtl));
+
+            // A scheduled action must never become available for confirmation from the chat.
+            if (isScheduledRun)
+            {
+                return new(string.Empty, action);
+            }
 
             await actionStore.SaveAsync(action, cancellationToken).ConfigureAwait(false);
 
@@ -298,8 +326,11 @@ internal sealed class AgentChatService(
         // The history keeps the restored answer too, so the next turns do not rely on a lossy copy
         reply = AgentTimesheetHtml.Restore(reply, filter.Timesheets);
 
-        await historyStore.AppendAsync(
-            user, text, reply, option.Message.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
+        if (isScheduledRun is false)
+        {
+            await historyStore.AppendAsync(
+                user, text, reply, option.Message.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
+        }
 
         return new(reply)
         {
@@ -312,7 +343,8 @@ internal sealed class AgentChatService(
         "NOTHING has been prepared, and the user has no confirmation button. Never write function names or their arguments " +
         "as text. Call the functions now, all of them in one answer; if a parameter is missing, ask the user about it instead.";
 
-    private static async Task<string?> GetReplyAsync(Kernel kernel, ChatHistory history, CancellationToken cancellationToken)
+    private static async Task<string?> GetReplyAsync(
+        Kernel kernel, ChatHistory history, CancellationToken cancellationToken, bool isScheduledRun)
     {
         try
         {
@@ -328,7 +360,8 @@ internal sealed class AgentChatService(
 
             return result.Content?.Trim();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (
+            exception is not OperationCanceledException && (isScheduledRun is false || exception is not AgentUserNotSignedInException))
         {
             throw new AgentChatException(AgentChatFailureCode.Unknown, "The chat model request has failed.", exception);
         }
@@ -336,14 +369,14 @@ internal sealed class AgentChatService(
 
     // True if the text names a function that needs confirmation and contains JSON arguments,
     // like "'create-timesheet' with the arguments {"date":...}"
-    private bool DescribesCalls(string? reply, AgentToolSet toolSet)
+    private bool DescribesCalls(string? reply, IEnumerable<KernelPlugin> plugins)
     {
         if (string.IsNullOrEmpty(reply) || reply.Contains("{\"", StringComparison.Ordinal) is false)
         {
             return false;
         }
 
-        return toolSet.Plugins
+        return plugins
             .SelectMany(static plugin => plugin.Select(function => (plugin.Name, function.Name)))
             .Where(function => AgentToolInvocationFilter.RequiresConfirmation(
                 option.NoConfirmationFunctions, function.Item1, function.Item2, scheduledTaskStore is not null))

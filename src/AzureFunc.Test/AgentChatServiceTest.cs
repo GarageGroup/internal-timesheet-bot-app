@@ -94,8 +94,101 @@ public static class AgentChatServiceTest
         Assert.Empty(chatCompletion.Histories);
     }
 
+    [Fact]
+    public static async Task SendAsync_ScheduledRun_ExpectFreshHistoryAndReadOnlyExecution()
+    {
+        var chatCompletion = new FakeChatCompletionService("ok");
+        var historyStore = new FakeHistoryStore([new(true, "earlier message")]);
+        var readCount = 0;
+        var writeCount = 0;
+        var read = KernelFunctionFactory.CreateFromMethod(() => ++readCount, "read");
+        var write = KernelFunctionFactory.CreateFromMethod(() => ++writeCount, "write");
+        var profile = KernelFunctionFactory.CreateFromMethod(() => ++writeCount, "update-profile");
+        var tools = new FakeToolLoader(null,
+        [
+            KernelPluginFactory.CreateFromFunctions("Reads", [read, profile]),
+            KernelPluginFactory.CreateFromFunctions("Writes", [write])
+        ]);
+        var service = CreateService(
+            chatCompletion, historyStore, tools, new InMemoryAgentScheduledTaskStore(),
+            new HashSet<string> { AgentToolInvocationFilter.GetKey("Reads", "*") },
+            new HashSet<string> { AgentToolInvocationFilter.GetKey("Reads", "update-profile") });
+
+        chatCompletion.Invoke = async (kernel, history, cancellationToken) =>
+        {
+            Assert.Equal(["Reads.read", "Writes.write"], GetFunctions(kernel));
+            var filter = Assert.Single(kernel.AutoFunctionInvocationFilters);
+
+            foreach (var function in new[] { kernel.Plugins["Reads"]["read"], kernel.Plugins["Writes"]["write"] })
+            {
+                var context = new AutoFunctionInvocationContext(
+                    kernel, function, new FunctionResult(function), history, new(AuthorRole.Assistant, string.Empty))
+                {
+                    Arguments = new(),
+                    FunctionCount = 1
+                };
+
+                await filter.OnAutoFunctionInvocationAsync(
+                    context, async invocation => invocation.Result = await function.InvokeAsync(
+                        kernel, invocation.Arguments, cancellationToken));
+            }
+        };
+
+        var token = TestContext.Current.CancellationToken;
+        var reply = await service.SendAsync(new(User, "scheduled text", "en") { IsScheduledRun = true }, token);
+
+        Assert.Equal(1, readCount);
+        Assert.Equal(0, writeCount);
+        Assert.Equal("write", Assert.Single(Assert.IsType<AgentPendingAction>(reply.Action).Calls).FunctionName);
+        Assert.Null(await service.FindPendingActionIdAsync(User, token));
+        Assert.Equal(0, historyStore.RequestedMaxCount);
+        Assert.Empty(historyStore.Appended);
+        Assert.Equal(
+            [
+                (AuthorRole.System, "date=2026-11-27 day=Friday zone=UTC locale=en language=английский (English)\n" + AgentUserRulePrompt.Build([])),
+                (AuthorRole.User, "scheduled text")
+            ],
+            Assert.Single(chatCompletion.Histories));
+    }
+
+    [Fact]
+    public static async Task SendAsync_ScheduleDisabled_ExpectOrdinaryPromptAndFunctions()
+    {
+        var chatCompletion = new FakeChatCompletionService("ok");
+        var profile = KernelFunctionFactory.CreateFromMethod(static () => "ok", "update-profile");
+        var tools = new FakeToolLoader(null, [KernelPluginFactory.CreateFromFunctions("Settings", [profile])]);
+        var service = CreateService(
+            chatCompletion, new FakeHistoryStore([]), tools,
+            userSettings: new HashSet<string> { AgentToolInvocationFilter.GetKey("Settings", "update-profile") });
+        chatCompletion.Invoke = (kernel, _, _) =>
+        {
+            var functions = GetFunctions(kernel);
+            Assert.Contains("Settings.update-profile", functions);
+            Assert.Equal(
+                AgentUserRulePlugin.Create(new InMemoryAgentUserRuleStore(), User.TelegramUserId, TimeProvider.System)
+                    .Select(static function => $"Rules.{function.Name}").Append("Settings.update-profile").Order(),
+                functions);
+            return Task.CompletedTask;
+        };
+
+        _ = await service.SendAsync(new(User, "ordinary text", "en"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [
+                (AuthorRole.System, "date=2026-11-27 day=Friday zone=UTC locale=en language=английский (English)\n" + AgentUserRulePrompt.Build([])),
+                (AuthorRole.User, "ordinary text")
+            ],
+            Assert.Single(chatCompletion.Histories));
+    }
+
+    private static string[] GetFunctions(Kernel kernel)
+        =>
+        [.. kernel.Plugins.SelectMany(static plugin => plugin.Select(function => $"{plugin.Name}.{function.Name}")).Order()];
+
     private static AgentChatService CreateService(
-        FakeChatCompletionService chatCompletion, FakeHistoryStore historyStore, FakeToolLoader? toolLoader = null)
+        FakeChatCompletionService chatCompletion, FakeHistoryStore historyStore, FakeToolLoader? toolLoader = null,
+        IAgentScheduledTaskStore? scheduleStore = null, IReadOnlySet<string>? noConfirmation = null,
+        IReadOnlySet<string>? userSettings = null)
         =>
         new(
             new FakeKernelFactory(chatCompletion),
@@ -103,15 +196,21 @@ public static class AgentChatServiceTest
             historyStore,
             new InMemoryAgentActionStore(),
             new AgentEntityCache(),
-            CreatePromptProvider(),
-            new(Option, new HashSet<string>(), TimeSpan.FromMinutes(10)),
+            CreatePromptProvider(withRules: userSettings is not null),
+            new(Option, noConfirmation ?? new HashSet<string>(), TimeSpan.FromMinutes(10))
+            {
+                UserSettingsFunctions = userSettings ?? new HashSet<string>()
+            },
             TimeProvider.System,
-            NullLogger.Instance);
+            NullLogger.Instance,
+            userSettings is null ? null : new InMemoryAgentUserRuleStore(),
+            scheduleStore);
 
-    private static AgentPromptProvider CreatePromptProvider()
+    private static AgentPromptProvider CreatePromptProvider(bool withRules)
         =>
         new(
-            "date={{Today}} day={{DayOfWeek}} zone={{TimeZone}} locale={{Locale}} language={{Language}}",
+            "date={{Today}} day={{DayOfWeek}} zone={{TimeZone}} locale={{Locale}} language={{Language}}" +
+            (withRules ? "\n[[Schedule:start]]\nSchedule instructions\n[[Schedule:end]]" : string.Empty),
             TimeZoneInfo.Utc,
             new FixedTimeProvider(new(2026, 11, 27, 16, 30, 0, TimeSpan.Zero)));
 
@@ -133,11 +232,11 @@ public static class AgentChatServiceTest
         }
     }
 
-    private sealed class FakeToolLoader(Exception? failure) : IAgentToolLoader
+    private sealed class FakeToolLoader(Exception? failure, IReadOnlyList<KernelPlugin>? plugins = null) : IAgentToolLoader
     {
         public ValueTask<AgentToolSet> LoadAsync(AgentUserContext user, CancellationToken cancellationToken)
             =>
-            failure is null ? new(new AgentToolSet([], [])) : throw failure;
+            failure is null ? new(new AgentToolSet(plugins ?? [], [])) : throw failure;
     }
 
     private sealed class FakeHistoryStore(IReadOnlyList<AgentHistoryMessage> messages) : IAgentHistoryStore
@@ -177,9 +276,11 @@ public static class AgentChatServiceTest
 
         public List<(AuthorRole Role, string? Content)[]> Histories { get; } = [];
 
+        public Func<Kernel, ChatHistory, CancellationToken, Task>? Invoke { get; set; }
+
         public IReadOnlyDictionary<string, object?> Attributes { get; } = new Dictionary<string, object?>();
 
-        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+        public async Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
             ChatHistory chatHistory,
             PromptExecutionSettings? executionSettings = null,
             Kernel? kernel = null,
@@ -187,9 +288,12 @@ public static class AgentChatServiceTest
         {
             Histories.Add([.. chatHistory.Select(static message => (message.Role, message.Content))]);
 
-            return failure is null
-                ? Task.FromResult<IReadOnlyList<ChatMessageContent>>([new(AuthorRole.Assistant, content)])
-                : Task.FromException<IReadOnlyList<ChatMessageContent>>(failure);
+            if (Invoke is not null)
+            {
+                await Invoke(kernel!, chatHistory, cancellationToken);
+            }
+
+            return failure is null ? [new(AuthorRole.Assistant, content)] : throw failure;
         }
 
         public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(

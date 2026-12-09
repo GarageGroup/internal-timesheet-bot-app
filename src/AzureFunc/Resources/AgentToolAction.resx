@@ -183,4 +183,7 @@
   <data name="Arg_scheduleDay" xml:space="preserve"><value>Day of the month</value></data>
   <data name="Arg_scheduleEnd" xml:space="preserve"><value>Last run date</value></data>
   <data name="Value_once" xml:space="preserve"><value>Once</value></data>
+  <data name="ScheduledRunChangeRequested" xml:space="preserve"><value>The scheduled task tried to change data. To make this change, ask me in the chat.</value></data>
+  <data name="ScheduledRunSignInRequired" xml:space="preserve"><value>The scheduled task is paused. Sign in, then ask me in the chat to resume it.</value></data>
+  <data name="ScheduledRunFailed" xml:space="preserve"><value>The scheduled task could not be run this time.</value></data>
 </root>
