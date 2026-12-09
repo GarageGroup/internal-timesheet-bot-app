@@ -200,4 +200,7 @@
   <data name="Arg_scheduleDay" xml:space="preserve"><value>День месяца</value></data>
   <data name="Arg_scheduleEnd" xml:space="preserve"><value>Последняя дата запуска</value></data>
   <data name="Value_once" xml:space="preserve"><value>Однократно</value></data>
+  <data name="ScheduledRunChangeRequested" xml:space="preserve"><value>Запланированная задача попыталась изменить данные. Чтобы внести изменения, попросите меня об этом в чате.</value></data>
+  <data name="ScheduledRunSignInRequired" xml:space="preserve"><value>Запланированная задача приостановлена. Войдите в систему и попросите меня в чате возобновить задачу.</value></data>
+  <data name="ScheduledRunFailed" xml:space="preserve"><value>В этот раз выполнить запланированную задачу не удалось.</value></data>
 </root>

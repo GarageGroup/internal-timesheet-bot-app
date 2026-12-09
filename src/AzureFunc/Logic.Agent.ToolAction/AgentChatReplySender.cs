@@ -1,8 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using GarageGroup.Infra.Telegram.Bot;
-using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 
 namespace GarageGroup.Internal.Timesheet;
@@ -24,27 +24,9 @@ internal static class AgentChatReplySender
 
         if (reply.Action is null)
         {
-            var labels = new AgentTimesheetLabels(
-                Total: localizer[TimesheetTotal], PeriodTotal: localizer[TimesheetPeriodTotal], HoursUnit: localizer[HoursUnit])
+            foreach (var message in FormatText(reply.Text, locale, key => localizer[key] is { ResourceNotFound: false } value ? value.Value : null))
             {
-                LocalizeType = type => LocalizeType(localizer, type)
-            };
-
-            var meetingLabels = new AgentMeetingLabels(
-                Count: count => AgentMeetingHtml.SelectCountForm(
-                    count, locale, localizer[MeetingCountOne], localizer[MeetingCountFew], localizer[MeetingCountMany]),
-                Cancelled: localizer[MeetingCancelled])
-            {
-                MorePeople = localizer[MeetingMorePeople]
-            };
-
-            // A long report of time entries or a long list of meetings comes as several messages
-            foreach (var meetingMessage in AgentMeetingHtml.Expand(AgentChoiceHtml.Expand(reply.Text), meetingLabels, locale))
-            {
-                foreach (var message in AgentTimesheetHtml.Expand(meetingMessage, labels, locale))
-                {
-                    await SendTextAsync(context, message, cancellationToken).ConfigureAwait(false);
-                }
+                await SendTextAsync(context, message, cancellationToken).ConfigureAwait(false);
             }
 
             return;
@@ -67,21 +49,37 @@ internal static class AgentChatReplySender
             cancellationToken).ConfigureAwait(false);
     }
 
-    // A type name of the service has a resource; a text written by the model has none and is shown as it is
-    internal static string LocalizeType(IStringLocalizer localizer, string type)
+    internal static IEnumerable<AgentRichHtml.Result> FormatText(string text, string locale, Func<string, string?> translate)
     {
-        if (AgentEntityCache.ValueTokenRegex().IsMatch(AgentEntityCache.CreateValueToken(type)) is false)
-        {
-            return type;
-        }
+        string Translate(string key) => translate(key) ?? key;
 
-        var localized = localizer[ValuePrefix + type];
-        return localized.ResourceNotFound ? type : localized.Value;
+        var labels = new AgentTimesheetLabels(
+            Total: Translate(TimesheetTotal), PeriodTotal: Translate(TimesheetPeriodTotal), HoursUnit: Translate(HoursUnit))
+        {
+            LocalizeType = type => AgentEntityCache.ValueTokenRegex().IsMatch(AgentEntityCache.CreateValueToken(type))
+                ? translate(ValuePrefix + type) ?? type
+                : type
+        };
+
+        var meetingLabels = new AgentMeetingLabels(
+            Count: count => AgentMeetingHtml.SelectCountForm(
+                count, locale, Translate(MeetingCountOne), Translate(MeetingCountFew), Translate(MeetingCountMany)),
+            Cancelled: Translate(MeetingCancelled))
+        {
+            MorePeople = Translate(MeetingMorePeople)
+        };
+
+        foreach (var meetingMessage in AgentMeetingHtml.Expand(AgentChoiceHtml.Expand(text), meetingLabels, locale))
+        {
+            foreach (var message in AgentTimesheetHtml.Expand(meetingMessage, labels, locale))
+            {
+                yield return AgentRichHtml.Prepare(message);
+            }
+        }
     }
 
-    private static async Task SendTextAsync(IChatContext context, string text, CancellationToken cancellationToken)
+    private static async Task SendTextAsync(IChatContext context, AgentRichHtml.Result answer, CancellationToken cancellationToken)
     {
-        var answer = AgentRichHtml.Prepare(text);
         if (answer.IsRich)
         {
             await context.Api.SendRichHtmlOrFallbackAsync(

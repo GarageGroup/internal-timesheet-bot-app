@@ -7,6 +7,8 @@ namespace GarageGroup.Internal.Timesheet;
 // Image is a picture sent by the user, for example a screenshot; Text is its caption then and may be empty
 internal sealed record class AgentChatRequest(AgentUserContext User, string Text, string Locale)
 {
+    public bool IsScheduledRun { get; init; }
+
     public AgentChatImage? Image { get; init; }
 }
 
