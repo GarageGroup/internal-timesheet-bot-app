@@ -791,6 +791,48 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
+    public static async Task SendAsync_ModelCreatesScheduledTaskWithTimeOnly_ExpectOnceTaskTodayAfterConfirmation()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var context = new FlowContext(
+            new InMemoryAgentEntityStore(), store,
+            ToolCall("Schedule-create-scheduled-task", """{"text":"Send my agenda","time":"16:30"}"""), Text("Scheduled"));
+
+        var prepared = await context.Service.SendAsync(new(User, "Send my agenda at 16:30", "en"), cancellationToken);
+
+        var action = Assert.IsType<AgentPendingAction>(prepared.Action);
+        var call = Assert.Single(action.Calls);
+        Assert.Contains(new AgentActionArgument("scheduleKind", "once"), call.Arguments);
+        Assert.Contains(new AgentActionArgument("scheduleDate", "2026-11-27"), call.Arguments);
+
+        var outcome = await context.Service.ConfirmActionAsync(User, action.Id, "en", cancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal(AgentScheduleKind.Once, task.Schedule.Kind);
+        Assert.Equal(new DateOnly(2026, 11, 27), task.Schedule.Date);
+        Assert.Equal(new DateTimeOffset(2026, 11, 27, 16, 30, 0, TimeSpan.Zero), task.NextRunAt);
+    }
+
+    [Fact]
+    public static async Task SendAsync_ModelCreatesScheduledTaskForPassedTime_ExpectNoCardAndReasonForModel()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var context = new FlowContext(
+            new InMemoryAgentEntityStore(), store,
+            ToolCall("Schedule-create-scheduled-task", """{"text":"Send my agenda","time":"11:30"}"""), Text("This time has passed"));
+
+        var reply = await context.Service.SendAsync(new(User, "Send my agenda at 11:30", "en"), cancellationToken);
+
+        Assert.Null(reply.Action);
+        Assert.Equal("This time has passed", reply.Text);
+        Assert.Contains("It is 2026-11-27 12:00 now in UTC", context.Model.Requests[^1].Body);
+        Assert.Empty(await store.GetAsync(User.TelegramUserId, cancellationToken));
+    }
+
+    [Fact]
     public static async Task SendAsync_ModelListsScheduledTasks_ExpectNoConfirmation()
     {
         var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(),

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,8 +24,8 @@ public static class AgentScheduledTaskPluginTest
         var store = new InMemoryAgentScheduledTaskStore();
         var plugin = CreatePlugin(store);
 
-        var result = await plugin.CreateAsync("  Send\n my agenda ", kind, "16:30", CancellationToken,
-            date, weekday is null ? null : [weekday], day == 0 ? null : day, kind is "Once" ? null : "2026-02-28");
+        var result = await plugin.CreateAsync("  Send\n my agenda ", "16:30", CancellationToken,
+            kind, date, weekday is null ? null : [weekday], day == 0 ? null : day, kind is "Once" ? null : "2026-02-28");
 
         var task = Assert.Single(await store.GetAsync(123, CancellationToken));
         Assert.Equal("Send my agenda", task.Text);
@@ -54,7 +55,7 @@ public static class AgentScheduledTaskPluginTest
         var store = new InMemoryAgentScheduledTaskStore();
         var plugin = CreatePlugin(store);
 
-        var result = await plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken, timeZone: "Europe/Berlin");
+        var result = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily", timeZone: "Europe/Berlin");
 
         var task = Assert.Single(await store.GetAsync(123, CancellationToken));
         Assert.Equal("Europe/Berlin", task.Schedule.TimeZoneId);
@@ -69,7 +70,7 @@ public static class AgentScheduledTaskPluginTest
         var plugin = CreatePlugin(store);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken, timeZone: "UnknownZone"));
+            plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily", timeZone: "UnknownZone"));
 
         Assert.Contains("IANA time zone identifier", error.Message);
         Assert.Empty(await store.GetAsync(123, CancellationToken));
@@ -80,7 +81,6 @@ public static class AgentScheduledTaskPluginTest
     [InlineData("Daily", "4:30", null, null, null, null, "HH:mm")]
     [InlineData("Daily", "16:15", null, null, null, null, "half hour")]
     [InlineData("Once", "16:30", "invalid", null, null, null, "Date must")]
-    [InlineData("Once", "16:30", null, null, null, null, "Date is required")]
     [InlineData("Weekly", "16:30", null, "1", null, null, "English day names")]
     [InlineData("Weekly", "16:30", null, null, null, null, "valid days")]
     [InlineData("Monthly", "16:30", null, null, 32, null, "between 1 and 31")]
@@ -93,10 +93,85 @@ public static class AgentScheduledTaskPluginTest
         var store = new InMemoryAgentScheduledTaskStore();
         var plugin = CreatePlugin(store);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            plugin.CreateAsync("Send my agenda", kind, time, CancellationToken, date, weekday is null ? null : [weekday], day, endDate));
+            plugin.CreateAsync("Send my agenda", time, CancellationToken, kind, date, weekday is null ? null : [weekday], day, endDate));
 
         Assert.Contains(expected, error.Message);
         Assert.Empty(await store.GetAsync(123, CancellationToken));
+    }
+
+    [Fact]
+    public static async Task CreateAsync_NoKindAndNoDate_ExpectOnceTaskToday()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+
+        var result = await CreatePlugin(store).CreateAsync("Send my agenda", "16:30", CancellationToken);
+
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+        Assert.Equal(AgentScheduleKind.Once, task.Schedule.Kind);
+        Assert.Equal(new DateOnly(2026, 2, 1), task.Schedule.Date);
+        Assert.Equal(new DateTimeOffset(2026, 2, 1, 13, 30, 0, TimeSpan.Zero), task.NextRunAt);
+        Assert.Contains("2026-02-01 16:30 +03:00", result);
+    }
+
+    [Fact]
+    public static async Task CreateAsync_NoDateInTimeZoneWhereTomorrowHasCome_ExpectDateOfThatTimeZone()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+
+        // It is 12:00 UTC on the first of February and 01:00 on the second in Auckland
+        _ = await CreatePlugin(store).CreateAsync("Send my agenda", "16:30", CancellationToken, timeZone: "Pacific/Auckland");
+
+        Assert.Equal(new DateOnly(2026, 2, 2), Assert.Single(await store.GetAsync(123, CancellationToken)).Schedule.Date);
+    }
+
+    [Fact]
+    public static async Task CreateAsync_NoDateAndTimeHasPassedToday_ExpectErrorWithLocalTime()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreatePlugin(store).CreateAsync("Send my agenda", "14:30", CancellationToken));
+
+        Assert.Contains("no future run", error.Message);
+        Assert.Contains("It is 2026-02-01 15:00 now in Europe/Moscow", error.Message);
+        Assert.Empty(await store.GetAsync(123, CancellationToken));
+    }
+
+    [Fact]
+    public static async Task CreateAsync_OnceDateOfConfirmedCard_ExpectThatDate()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+
+        _ = await CreatePlugin(store).WithOnceDate(new(2026, 2, 2)).CreateAsync("Send my agenda", "14:30", CancellationToken);
+
+        Assert.Equal(new DateOnly(2026, 2, 2), Assert.Single(await store.GetAsync(123, CancellationToken)).Schedule.Date);
+    }
+
+    [Fact]
+    public static async Task GetPreviewAsync_NoKindAndNoDate_ExpectOnceToday()
+    {
+        var plugin = CreatePlugin(new InMemoryAgentScheduledTaskStore());
+
+        var preview = await plugin.GetPreviewAsync(
+            AgentScheduledTaskPlugin.CreateFunctionName, ReadArguments("""{"text":"Send my agenda","time":"16:30"}"""), CancellationToken);
+
+        Assert.Contains(new AgentActionArgument("scheduleKind", "once"), preview);
+        Assert.Contains(new AgentActionArgument("scheduleDate", "2026-02-01"), preview);
+        Assert.Contains(new AgentActionArgument("scheduleZone", "Europe/Moscow"), preview);
+    }
+
+    [Theory]
+    [InlineData("""{"text":"Send my agenda","time":"14:30"}""")]
+    [InlineData("""{"text":"Send my agenda","time":"16:30","date":"2026-01-31"}""")]
+    [InlineData("""{"text":"Send my agenda","time":"16:30","kind":"Daily","endDate":"2026-01-31"}""")]
+    public static async Task GetPreviewAsync_ScheduleHasNoFutureRun_ExpectError(string arguments)
+    {
+        var plugin = CreatePlugin(new InMemoryAgentScheduledTaskStore());
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await plugin.GetPreviewAsync(AgentScheduledTaskPlugin.CreateFunctionName, ReadArguments(arguments), CancellationToken));
+
+        Assert.Contains("no future run", error.Message);
     }
 
     [Theory]
@@ -106,7 +181,7 @@ public static class AgentScheduledTaskPluginTest
     {
         var plugin = CreatePlugin(new InMemoryAgentScheduledTaskStore());
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => plugin.CreateAsync(new string('x', length), "Daily", "16:30", CancellationToken));
+            () => plugin.CreateAsync(new string('x', length), "16:30", CancellationToken, "Daily"));
 
         Assert.Contains(expected, error.Message);
     }
@@ -118,11 +193,11 @@ public static class AgentScheduledTaskPluginTest
         var plugin = CreatePlugin(store);
         for (var index = 0; index < 9; index++)
         {
-            _ = await plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken);
+            _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily");
         }
 
-        var first = plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken);
-        var second = plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken);
+        var first = plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily");
+        var second = plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily");
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Task.WhenAll(first, second));
 
         Assert.Contains("10 scheduled tasks", error.Message);
@@ -164,7 +239,7 @@ public static class AgentScheduledTaskPluginTest
         var store = new InMemoryAgentScheduledTaskStore();
         var plugin = CreatePlugin(store);
         var other = CreatePlugin(store, 789);
-        _ = await plugin.CreateAsync("Send my agenda", "Daily", "16:30", CancellationToken);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily");
         var task = Assert.Single(await store.GetAsync(123, CancellationToken));
 
         Assert.Equal("[]", await other.ListAsync(CancellationToken));
@@ -176,6 +251,10 @@ public static class AgentScheduledTaskPluginTest
     private static AgentScheduledTaskPlugin CreatePlugin(IAgentScheduledTaskStore store, long userId = 123)
         =>
         new(store, userId, 456, "en", TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow"), new FixedTime());
+
+    private static Dictionary<string, JsonElement> ReadArguments(string json)
+        =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
     private sealed class FixedTime : TimeProvider
     {

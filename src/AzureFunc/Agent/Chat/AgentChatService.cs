@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -400,9 +401,16 @@ internal sealed class AgentChatService(
         {
             if (schedule is not null && call.ToolName is AgentScheduledTaskPlugin.PluginName &&
                 call.FunctionName is AgentScheduledTaskPlugin.CreateFunctionName &&
-                call.Arguments.FirstOrDefault(static argument => argument.Name is "scheduleZone") is { } zone)
+                call.Arguments.FirstOrDefault(static argument => argument.Name is AgentScheduledTaskPlugin.ZonePreviewName) is { } zone)
             {
-                function = schedule.WithTimeZone(TimeZoneInfo.FindSystemTimeZoneById(zone.Value)).CreatePlugin()[call.FunctionName];
+                // The task is created with the time zone and the date of the card the user has confirmed
+                var confirmed = schedule.WithTimeZone(TimeZoneInfo.FindSystemTimeZoneById(zone.Value));
+                if (call.Arguments.FirstOrDefault(static argument => argument.Name is AgentScheduledTaskPlugin.DatePreviewName) is { } date)
+                {
+                    confirmed = confirmed.WithOnceDate(DateOnly.ParseExact(date.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
+
+                function = confirmed.CreatePlugin()[call.FunctionName];
             }
 
             var result = await function.InvokeAsync(new Kernel(), ReadArguments(call.ArgumentsJson), cancellationToken).ConfigureAwait(false);

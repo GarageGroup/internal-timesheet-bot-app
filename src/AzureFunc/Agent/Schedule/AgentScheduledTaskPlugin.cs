@@ -10,8 +10,11 @@ using Microsoft.SemanticKernel;
 
 namespace GarageGroup.Internal.Timesheet;
 
+// OnceDate is the date a once task gets when the model has passed none. It is set when a confirmed task is created,
+// so the task gets the date the user has seen on the card, not the date of the confirmation
 internal sealed class AgentScheduledTaskPlugin(
-    IAgentScheduledTaskStore store, long userId, long chatId, string locale, TimeZoneInfo timeZone, TimeProvider timeProvider)
+    IAgentScheduledTaskStore store, long userId, long chatId, string locale, TimeZoneInfo timeZone, TimeProvider timeProvider,
+    DateOnly? onceDate = null)
 {
     internal const string PluginName = "Schedule";
 
@@ -27,9 +30,21 @@ internal sealed class AgentScheduledTaskPlugin(
         =>
         KernelPluginFactory.CreateFromObject(this, PluginName);
 
+    internal const string ZonePreviewName = "scheduleZone";
+
+    internal const string DatePreviewName = "scheduleDate";
+
+    internal DateTimeOffset Now
+        =>
+        timeProvider.GetUtcNow();
+
     internal AgentScheduledTaskPlugin WithTimeZone(TimeZoneInfo zone)
         =>
-        new(store, userId, chatId, locale, zone, timeProvider);
+        new(store, userId, chatId, locale, zone, timeProvider, onceDate);
+
+    internal AgentScheduledTaskPlugin WithOnceDate(DateOnly date)
+        =>
+        new(store, userId, chatId, locale, timeZone, timeProvider, date);
 
     [KernelFunction(ListFunctionName)]
     [Description("Lists the user's scheduled tasks. Use the identifiers internally to manage tasks.")]
@@ -61,10 +76,10 @@ internal sealed class AgentScheduledTaskPlugin(
     [Description("Creates a scheduled task requested in the user's own message.")]
     public async Task<string> CreateAsync(
         [Description("A complete standalone instruction for each run, at most 500 characters")] string text,
-        [Description("Once, Daily, Weekly or Monthly")] string kind,
         [Description("Local time in HH:mm, on the hour or half hour")] string time,
         CancellationToken cancellationToken,
-        [Description("Date in yyyy-MM-dd for Once")] string? date = null,
+        [Description("Once, Daily, Weekly or Monthly. Once if omitted")] string? kind = null,
+        [Description("Date in yyyy-MM-dd for Once. Today if omitted")] string? date = null,
         [Description("English day names for Weekly")] string[]? daysOfWeek = null,
         [Description("Day 1 through 31 for Monthly")] int? dayOfMonth = null,
         [Description("Last local date in yyyy-MM-dd for repeating tasks")] string? endDate = null,
@@ -73,8 +88,7 @@ internal sealed class AgentScheduledTaskPlugin(
         text = NormalizeText(text);
         var schedule = ParseSchedule(kind, time, date, daysOfWeek, dayOfMonth, endDate, timeZone);
         var now = timeProvider.GetUtcNow();
-        var next = AgentScheduleCalculator.GetNextRun(schedule, now)
-            ?? throw new InvalidOperationException("The schedule has no future run.");
+        var next = GetFirstRun(schedule, now);
 
         await store.AddAsync(new(AgentScheduledTask.CreateId(), userId, chatId, text, schedule, now)
         {
@@ -131,6 +145,9 @@ internal sealed class AgentScheduledTaskPlugin(
                     ? day.Deserialize<int>()
                     : null,
                 Read("endDate"), Read("timeZone"));
+
+            // A task that can never run is refused before the card is shown, not after the user has confirmed it
+            _ = GetFirstRun(schedule, timeProvider.GetUtcNow());
         }
         else
         {
@@ -144,11 +161,11 @@ internal sealed class AgentScheduledTaskPlugin(
             new("taskText", text),
             new("scheduleKind", schedule.Kind.ToString().ToLowerInvariant()),
             new("scheduleTime", schedule.Time.ToString("HH:mm", CultureInfo.InvariantCulture)),
-            new("scheduleZone", schedule.TimeZoneId)
+            new(ZonePreviewName, schedule.TimeZoneId)
         };
         if (schedule.Date is { } date)
         {
-            preview.Add(new("scheduleDate", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            preview.Add(new(DatePreviewName, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         }
 
         if (schedule.DaysOfWeek.Count > 0)
@@ -171,8 +188,10 @@ internal sealed class AgentScheduledTaskPlugin(
 
     private AgentSchedule ParseSchedule(string? kind, string? time, string? date, string[]? days, int? day, string? endDate, string? zoneId)
     {
-        if (Enum.GetNames<AgentScheduleKind>().Contains(kind, StringComparer.OrdinalIgnoreCase) is false ||
-            Enum.TryParse<AgentScheduleKind>(kind, true, out var parsedKind) is false)
+        // A task is a single run unless the user has asked to repeat it
+        var parsedKind = AgentScheduleKind.Once;
+        if (kind is not null && (Enum.GetNames<AgentScheduleKind>().Contains(kind, StringComparer.OrdinalIgnoreCase) is false ||
+            Enum.TryParse(kind, true, out parsedKind) is false))
         {
             throw new InvalidOperationException("Kind must be Once, Daily, Weekly or Monthly.");
         }
@@ -188,15 +207,35 @@ internal sealed class AgentScheduledTaskPlugin(
             throw new InvalidOperationException("TimeZone must be a recognized IANA time zone identifier, for example Europe/Berlin.");
         }
 
+        // A once task without a date runs today in the time zone of the task
+        var parsedDate = ParseDate(date, "Date");
+        if (parsedKind is AgentScheduleKind.Once && parsedDate is null)
+        {
+            parsedDate = onceDate ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), zone).DateTime);
+        }
+
         var schedule = new AgentSchedule(parsedKind, parsedTime, zone.Id)
         {
-            Date = ParseDate(date, "Date"),
+            Date = parsedDate,
             DaysOfWeek = days?.Select(ParseDay).ToArray() ?? [],
             DayOfMonth = day,
             EndDate = ParseDate(endDate, "EndDate")
         };
 
         return AgentScheduleValidator.GetError(schedule) is { } error ? throw new InvalidOperationException(error) : schedule;
+    }
+
+    // The model gets the local time of the task, so it can tell the user why the task is not created
+    private static DateTimeOffset GetFirstRun(AgentSchedule schedule, DateTimeOffset now)
+    {
+        if (AgentScheduleCalculator.GetNextRun(schedule, now) is { } next)
+        {
+            return next;
+        }
+
+        var local = TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZoneId));
+        throw new InvalidOperationException(FormattableString.Invariant(
+            $"The schedule has no future run: its date and time have already passed. It is {local:yyyy-MM-dd HH:mm} now in {schedule.TimeZoneId}. Nothing has been created. Tell the user and ask for another time or date."));
     }
 
     private async ValueTask<AgentScheduledTask> FindTaskAsync(string? taskId, CancellationToken cancellationToken)
