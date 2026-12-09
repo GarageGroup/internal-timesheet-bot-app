@@ -26,6 +26,11 @@ internal sealed class AgentScheduledTaskPlugin(
 
     internal const string ResumeFunctionName = "resume-scheduled-task";
 
+    internal const string UpdateFunctionName = "update-scheduled-task";
+
+    // The value of endDate that removes the last run date of a repeating task
+    internal const string NoEndDate = "none";
+
     internal KernelPlugin CreatePlugin()
         =>
         KernelPluginFactory.CreateFromObject(this, PluginName);
@@ -100,6 +105,39 @@ internal sealed class AgentScheduledTaskPlugin(
         return FormattableString.Invariant($"The task was created. Its first run is at {local:yyyy-MM-dd HH:mm zzz} ({schedule.TimeZoneId}).");
     }
 
+    [KernelFunction(UpdateFunctionName)]
+    [Description("Changes a scheduled task by its identifier from the list. Pass only what changes.")]
+    public async Task<string> UpdateAsync(
+        string taskId,
+        CancellationToken cancellationToken,
+        [Description("A complete standalone instruction for each run, at most 500 characters")] string? text = null,
+        [Description("Once, Daily, Weekly or Monthly")] string? kind = null,
+        [Description("Local time in HH:mm, on the hour or half hour")] string? time = null,
+        [Description("Date in yyyy-MM-dd for Once")] string? date = null,
+        [Description("English day names for Weekly")] string[]? daysOfWeek = null,
+        [Description("Day 1 through 31 for Monthly")] int? dayOfMonth = null,
+        [Description("Last local date in yyyy-MM-dd for repeating tasks; none removes it")] string? endDate = null,
+        [Description("IANA time zone identifier, for example Europe/Berlin")] string? timeZone = null)
+    {
+        var (task, updated) = await PrepareUpdateAsync(
+            taskId, text, kind, time, date, daysOfWeek, dayOfMonth, endDate, timeZone, cancellationToken).ConfigureAwait(false);
+
+        if (await store.UpdateAsync(updated, cancellationToken).ConfigureAwait(false) is false)
+        {
+            throw new InvalidOperationException(
+                "The scheduled task has been changed or deleted in the meantime. Nothing has been changed. List the tasks again.");
+        }
+
+        if (updated.NextRunAt is not { } next)
+        {
+            return "The task was changed. It is paused, so it has no next run.";
+        }
+
+        var local = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(updated.Schedule.TimeZoneId));
+        return FormattableString.Invariant(
+            $"The task was changed. Its next run is at {local:yyyy-MM-dd HH:mm zzz} ({updated.Schedule.TimeZoneId}).");
+    }
+
     [KernelFunction(DeleteFunctionName)]
     [Description("Deletes a scheduled task by its identifier from the list.")]
     public async Task<string> DeleteAsync(string taskId, CancellationToken cancellationToken)
@@ -132,6 +170,22 @@ internal sealed class AgentScheduledTaskPlugin(
             ? value.GetString()
             : null;
 
+        if (function is UpdateFunctionName)
+        {
+            var (old, updated) = await PrepareUpdateAsync(
+                Read("taskId"), Read("text"), Read("kind"), Read("time"), Read("date"),
+                arguments.TryGetValue("daysOfWeek", out var newDays) && newDays.ValueKind is not JsonValueKind.Null
+                    ? newDays.Deserialize<string[]>()
+                    : null,
+                arguments.TryGetValue("dayOfMonth", out var newDay) && newDay.ValueKind is not JsonValueKind.Null
+                    ? newDay.Deserialize<int>()
+                    : null,
+                Read("endDate"), Read("timeZone"), cancellationToken).ConfigureAwait(false);
+
+            // The card shows the task as it is and, where a value changes, the old value struck out with the new one
+            return [new("taskId", old.Id) { Details = GetPreview(old.Text, old.Schedule) }, .. GetPreview(updated.Text, updated.Schedule)];
+        }
+
         string text;
         AgentSchedule schedule;
         if (function is CreateFunctionName)
@@ -156,6 +210,11 @@ internal sealed class AgentScheduledTaskPlugin(
             schedule = task.Schedule;
         }
 
+        return GetPreview(text, schedule);
+    }
+
+    private static AgentActionArgument[] GetPreview(string text, AgentSchedule schedule)
+    {
         var preview = new List<AgentActionArgument>
         {
             new("taskText", text),
@@ -186,44 +245,95 @@ internal sealed class AgentScheduledTaskPlugin(
         return [.. preview];
     }
 
+    // What is not passed stays as it is. Another kind of the schedule drops the date, the days of the week and the day
+    // of the month of the old kind; the last run date stays while the task is still a repeating one
+    private async ValueTask<(AgentScheduledTask Task, AgentScheduledTask Updated)> PrepareUpdateAsync(
+        string? taskId, string? text, string? kind, string? time, string? date, string[]? days, int? day, string? endDate,
+        string? zoneId, CancellationToken cancellationToken)
+    {
+        var task = await FindTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+        var old = task.Schedule;
+
+        var newKind = kind is null ? old.Kind : ParseKind(kind);
+        var isKindKept = newKind == old.Kind;
+        var isRepeating = newKind is not AgentScheduleKind.Once;
+        var zone = zoneId is null ? TimeZoneInfo.FindSystemTimeZoneById(old.TimeZoneId) : ParseZone(zoneId);
+
+        var newDate = ParseDate(date, "Date") ?? (isKindKept ? old.Date : null);
+        if (newKind is AgentScheduleKind.Once && newDate is null)
+        {
+            newDate = GetToday(zone);
+        }
+
+        var schedule = Validate(new(newKind, time is null ? old.Time : ParseTime(time), zone.Id)
+        {
+            Date = newDate,
+            DaysOfWeek = days?.Select(ParseDay).ToArray() ?? (isKindKept ? old.DaysOfWeek : []),
+            DayOfMonth = day ?? (isKindKept ? old.DayOfMonth : null),
+            EndDate = string.Equals(endDate, NoEndDate, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : ParseDate(endDate, "EndDate") ?? (isRepeating ? old.EndDate : null)
+        });
+
+        var newText = text is null ? task.Text : NormalizeText(text);
+        if (string.Equals(newText, task.Text, StringComparison.Ordinal) && GetPreview(newText, schedule).SequenceEqual(GetPreview(task.Text, old)))
+        {
+            throw new InvalidOperationException("The task already has these values. Nothing has been changed.");
+        }
+
+        // A paused task has no next run until it is resumed, but its new schedule must still have one
+        var next = GetFirstRun(schedule, timeProvider.GetUtcNow());
+        return (task, task with { Text = newText, Schedule = schedule, NextRunAt = task.IsPaused ? null : next });
+    }
+
     private AgentSchedule ParseSchedule(string? kind, string? time, string? date, string[]? days, int? day, string? endDate, string? zoneId)
     {
         // A task is a single run unless the user has asked to repeat it
-        var parsedKind = AgentScheduleKind.Once;
-        if (kind is not null && (Enum.GetNames<AgentScheduleKind>().Contains(kind, StringComparer.OrdinalIgnoreCase) is false ||
-            Enum.TryParse(kind, true, out parsedKind) is false))
-        {
-            throw new InvalidOperationException("Kind must be Once, Daily, Weekly or Monthly.");
-        }
-
-        if (TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTime) is false)
-        {
-            throw new InvalidOperationException("Time must be in HH:mm format.");
-        }
-
-        var zone = timeZone;
-        if (zoneId is not null && TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out zone) is false)
-        {
-            throw new InvalidOperationException("TimeZone must be a recognized IANA time zone identifier, for example Europe/Berlin.");
-        }
+        var parsedKind = kind is null ? AgentScheduleKind.Once : ParseKind(kind);
+        var parsedTime = ParseTime(time);
+        var zone = zoneId is null ? timeZone : ParseZone(zoneId);
 
         // A once task without a date runs today in the time zone of the task
         var parsedDate = ParseDate(date, "Date");
         if (parsedKind is AgentScheduleKind.Once && parsedDate is null)
         {
-            parsedDate = onceDate ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), zone).DateTime);
+            parsedDate = onceDate ?? GetToday(zone);
         }
 
-        var schedule = new AgentSchedule(parsedKind, parsedTime, zone.Id)
+        return Validate(new(parsedKind, parsedTime, zone.Id)
         {
             Date = parsedDate,
             DaysOfWeek = days?.Select(ParseDay).ToArray() ?? [],
             DayOfMonth = day,
             EndDate = ParseDate(endDate, "EndDate")
-        };
-
-        return AgentScheduleValidator.GetError(schedule) is { } error ? throw new InvalidOperationException(error) : schedule;
+        });
     }
+
+    private DateOnly GetToday(TimeZoneInfo zone)
+        =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), zone).DateTime);
+
+    private static AgentSchedule Validate(AgentSchedule schedule)
+        =>
+        AgentScheduleValidator.GetError(schedule) is { } error ? throw new InvalidOperationException(error) : schedule;
+
+    private static AgentScheduleKind ParseKind(string kind)
+        =>
+        Enum.GetNames<AgentScheduleKind>().Contains(kind, StringComparer.OrdinalIgnoreCase) && Enum.TryParse<AgentScheduleKind>(kind, true, out var parsed)
+            ? parsed
+            : throw new InvalidOperationException("Kind must be Once, Daily, Weekly or Monthly.");
+
+    private static TimeOnly ParseTime(string? time)
+        =>
+        TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : throw new InvalidOperationException("Time must be in HH:mm format.");
+
+    private static TimeZoneInfo ParseZone(string zoneId)
+        =>
+        TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var zone)
+            ? zone
+            : throw new InvalidOperationException("TimeZone must be a recognized IANA time zone identifier, for example Europe/Berlin.");
 
     // The model gets the local time of the task, so it can tell the user why the task is not created
     private static DateTimeOffset GetFirstRun(AgentSchedule schedule, DateTimeOffset now)

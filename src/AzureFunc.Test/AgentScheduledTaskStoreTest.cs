@@ -122,6 +122,46 @@ public static class AgentScheduledTaskStoreTest
     }
 
     [Fact]
+    public static async Task UpdateAsync_StoredVersion_ExpectNewTextScheduleAndNextRun()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await store.AddAsync(CreateTask("task"), cancellationToken);
+        var task = Assert.Single(await store.GetAsync(1, cancellationToken));
+        var schedule = new AgentSchedule(AgentScheduleKind.Once, new(18, 30), "UTC") { Date = new(2026, 12, 9) };
+
+        Assert.True(await store.UpdateAsync(
+            task with { Text = "Changed task", Schedule = schedule, NextRunAt = Now.AddHours(1), IsPaused = true, TelegramChatId = 99 },
+            cancellationToken));
+
+        var stored = Assert.Single(await store.GetAsync(1, cancellationToken));
+        Assert.Equal("Changed task", stored.Text);
+        Assert.Equal(schedule, stored.Schedule);
+        Assert.Equal(Now.AddHours(1), stored.NextRunAt);
+        Assert.NotEqual(task.Version, stored.Version);
+
+        // Only the text, the schedule and the next run are replaced
+        Assert.False(stored.IsPaused);
+        Assert.Equal(task.TelegramChatId, stored.TelegramChatId);
+    }
+
+    [Fact]
+    public static async Task UpdateAsync_TaskWasClaimedOrDeletedAfterRead_ExpectFalse()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await store.AddAsync(CreateTask("task"), cancellationToken);
+        var task = Assert.Single(await store.GetAsync(1, cancellationToken));
+
+        Assert.True(await store.TryClaimAsync(task, Now.AddDays(1), cancellationToken));
+        Assert.False(await store.UpdateAsync(task with { Text = "Changed task" }, cancellationToken));
+        Assert.Equal("Synthetic task", Assert.Single(await store.GetAsync(1, cancellationToken)).Text);
+
+        Assert.True(await store.DeleteAsync(1, "task", cancellationToken));
+        Assert.False(await store.UpdateAsync(task with { Text = "Changed task" }, cancellationToken));
+    }
+
+    [Fact]
     public static async Task SetPausedAsync_TaskBelongsToOtherUser_ExpectFalse()
     {
         var store = new InMemoryAgentScheduledTaskStore();
@@ -218,6 +258,7 @@ public static class AgentScheduledTaskStoreTest
         Assert.False(await store.SetPausedAsync(task.TelegramUserId, taskId, true, null, cancellationToken));
         Assert.False(await store.TryClaimAsync(task, Now.AddDays(1), cancellationToken));
         Assert.False(await store.TryClaimAsync(task, null, cancellationToken));
+        Assert.False(await store.UpdateAsync(task, cancellationToken));
     }
 
     [Fact]
@@ -230,6 +271,7 @@ public static class AgentScheduledTaskStoreTest
         Assert.False(await store.DeleteAsync(task.TelegramUserId, task.Id, cancellationToken));
         Assert.False(await store.SetPausedAsync(task.TelegramUserId, task.Id, true, null, cancellationToken));
         Assert.False(await store.TryClaimAsync(task, Now.AddDays(1), cancellationToken));
+        Assert.False(await store.UpdateAsync(task, cancellationToken));
     }
 
     private static AgentScheduledTask CreateTask(string id, long userId = 1)
