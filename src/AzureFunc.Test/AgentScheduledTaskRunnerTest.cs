@@ -10,6 +10,8 @@ namespace GarageGroup.Internal.Timesheet.Test;
 
 public static class AgentScheduledTaskRunnerTest
 {
+    private const string Header = "⏰ Read &lt;today&#39;s&gt; report\n";
+
     private static readonly AgentScheduledTask TaskToRun = new(
         "task1", 15, 27, "Read <today's> report",
         new(AgentScheduleKind.Daily, new(10, 0), "UTC"), DateTimeOffset.UnixEpoch)
@@ -33,7 +35,10 @@ public static class AgentScheduledTaskRunnerTest
         Assert.EndsWith(TaskToRun.Text, request.Text);
         var message = Assert.Single(fixture.Sender.Messages);
         Assert.Equal(27, message.ChatId);
-        Assert.Equal("⏰ Read &lt;today&#39;s&gt; report\nAnswer: <b>two</b>", message.Html);
+        Assert.Equal(Header + "Answer: <b>two</b>", message.Html);
+        Assert.Equal(
+            "[System event, not a user message] The scheduled task with the following text has run and its answer was sent to the user:\n" + TaskToRun.Text,
+            Assert.Single(fixture.History.UserTexts));
         Assert.Equal("Answer: <b>two</b>", Assert.Single(fixture.History.Answers));
     }
 
@@ -62,13 +67,15 @@ public static class AgentScheduledTaskRunnerTest
     }
 
     [Fact]
-    public static async Task RunAsync_ModelPreparesAction_ExpectCancellationAndNotice()
+    public static async Task RunAsync_ModelPreparesAction_ExpectNoticeWithoutConfirmationOrCancellation()
     {
         var fixture = new Fixture(new(string.Empty, new("action1", new(15, 27), [], DateTimeOffset.UnixEpoch)));
 
         Assert.Equal(AgentScheduledTaskRunStatus.Sent, await fixture.RunAsync());
-        Assert.Equal("action1", Assert.Single(fixture.Chat.Cancelled));
-        Assert.Contains("ask me in the chat", Assert.Single(fixture.Sender.Messages).Html);
+        Assert.Empty(fixture.Chat.Confirmed);
+        Assert.Empty(fixture.Chat.Cancelled);
+        Assert.Equal(Header + "The scheduled task tried to change data. To make this change, ask me in the chat.",
+            Assert.Single(fixture.Sender.Messages).Html);
         Assert.Empty(fixture.History.Answers);
     }
 
@@ -83,7 +90,8 @@ public static class AgentScheduledTaskRunnerTest
         var task = Assert.Single(await fixture.Store.GetAsync(TaskToRun.TelegramUserId, token));
         Assert.True(task.IsPaused);
         Assert.Null(task.NextRunAt);
-        Assert.Contains("Sign in", Assert.Single(fixture.Sender.Messages).Html);
+        Assert.Equal(Header + "The scheduled task is paused. Sign in, then ask me in the chat to resume it.",
+            Assert.Single(fixture.Sender.Messages).Html);
     }
 
     [Theory]
@@ -97,7 +105,7 @@ public static class AgentScheduledTaskRunnerTest
         };
 
         Assert.Equal(AgentScheduledTaskRunStatus.Failed, await fixture.RunAsync(TaskToRun with { Locale = locale }));
-        Assert.Equal(expected, WebUtility.HtmlDecode(Assert.Single(fixture.Sender.Messages).Html));
+        Assert.Equal(WebUtility.HtmlDecode(Header) + expected, WebUtility.HtmlDecode(Assert.Single(fixture.Sender.Messages).Html));
     }
 
     [Fact]
@@ -132,6 +140,8 @@ public static class AgentScheduledTaskRunnerTest
 
         public List<AgentChatRequest> Requests { get; } = [];
 
+        public List<string> Confirmed { get; } = [];
+
         public List<string> Cancelled { get; } = [];
 
         public ValueTask<AgentChatReply> SendAsync(AgentChatRequest request, CancellationToken cancellationToken)
@@ -149,8 +159,10 @@ public static class AgentScheduledTaskRunnerTest
 
         public ValueTask<AgentActionOutcome> ConfirmActionAsync(
             AgentUserContext user, string actionId, string locale, CancellationToken cancellationToken)
-            =>
+        {
+            Confirmed.Add(actionId);
             throw new NotSupportedException();
+        }
 
         public ValueTask<string?> FindPendingActionIdAsync(AgentUserContext user, CancellationToken cancellationToken)
             =>
@@ -172,6 +184,8 @@ public static class AgentScheduledTaskRunnerTest
 
     private sealed class FakeHistory : IAgentHistoryStore
     {
+        public List<string> UserTexts { get; } = [];
+
         public List<string> Answers { get; } = [];
 
         public ValueTask<IReadOnlyList<AgentHistoryMessage>> GetAsync(
@@ -182,6 +196,7 @@ public static class AgentScheduledTaskRunnerTest
         public ValueTask AppendAsync(
             AgentUserContext user, string userText, string assistantText, int keepCount, CancellationToken cancellationToken)
         {
+            UserTexts.Add(userText);
             Answers.Add(assistantText);
             return default;
         }

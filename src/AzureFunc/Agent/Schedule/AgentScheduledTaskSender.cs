@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using GarageGroup.Infra.Telegram.Bot;
+using Microsoft.Extensions.Logging;
 
 namespace GarageGroup.Internal.Timesheet;
 
@@ -9,7 +10,7 @@ internal interface IAgentScheduledTaskSender
     ValueTask SendAsync(long telegramChatId, AgentRichHtml.Result message, CancellationToken cancellationToken);
 }
 
-internal sealed class AgentScheduledTaskSender(IBotApi botApi) : IAgentScheduledTaskSender
+internal sealed class AgentScheduledTaskSender(IBotApi botApi, ILogger<AgentScheduledTaskSender> logger) : IAgentScheduledTaskSender
 {
     public async ValueTask SendAsync(long telegramChatId, AgentRichHtml.Result message, CancellationToken cancellationToken)
     {
@@ -18,7 +19,16 @@ internal sealed class AgentScheduledTaskSender(IBotApi botApi) : IAgentScheduled
             var richResult = await botApi.SendRichMessageAsync(
                 new(telegramChatId, BotInputRichMessage.FromHtml(message.Html)), cancellationToken).ConfigureAwait(false);
 
-            if (richResult.Fold(static _ => true, static failure => failure.FailureCode is not TelegramBotFailureCode.BadRequest))
+            if (richResult.Fold(static _ => true, failure =>
+                {
+                    if (failure.FailureCode is not TelegramBotFailureCode.BadRequest)
+                    {
+                        return true;
+                    }
+
+                    logger.LogWarning(failure.ToException(), "Telegram has rejected a rich message. A regular message will be sent instead");
+                    return false;
+                }))
             {
                 _ = richResult.SuccessOrThrow(static failure => failure.ToException());
                 return;

@@ -44,6 +44,8 @@ internal sealed class AgentScheduledTaskRunner(
         var user = new AgentUserContext(task.TelegramUserId, task.TelegramChatId);
         var culture = CultureInfo.GetCultureInfo(AgentSignInPage.GetLocale(task.Locale));
 
+        var header = BuildHeader(task.Text);
+
         try
         {
             AgentChatReply reply;
@@ -56,14 +58,14 @@ internal sealed class AgentScheduledTaskRunner(
             {
                 _ = await taskStore.SetPausedAsync(
                     task.TelegramUserId, task.Id, true, null, cancellationToken).ConfigureAwait(false);
-                await SendNoticeAsync(task, culture, "ScheduledRunSignInRequired", cancellationToken).ConfigureAwait(false);
+                await SendNoticeAsync(task, header, culture, "ScheduledRunSignInRequired", cancellationToken).ConfigureAwait(false);
                 return AgentScheduledTaskRunStatus.SignInRequired;
             }
 
             if (reply.Action is not null)
             {
-                _ = await chatService.CancelActionAsync(user, reply.Action.Id, cancellationToken).ConfigureAwait(false);
-                await SendNoticeAsync(task, culture, "ScheduledRunChangeRequested", cancellationToken).ConfigureAwait(false);
+                // Drop the prepared action because scheduled runs never save it.
+                await SendNoticeAsync(task, header, culture, "ScheduledRunChangeRequested", cancellationToken).ConfigureAwait(false);
                 return AgentScheduledTaskRunStatus.Sent;
             }
 
@@ -72,14 +74,7 @@ internal sealed class AgentScheduledTaskRunner(
                 return AgentScheduledTaskRunStatus.NothingToSend;
             }
 
-            var taskLine = string.Join(' ', task.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            var shorten = new StringInfo(taskLine);
-            if (shorten.LengthInTextElements > 60)
-            {
-                taskLine = shorten.SubstringByTextElements(0, 59) + "…";
-            }
-
-            var heading = "⏰ " + WebUtility.HtmlEncode(taskLine);
+            string? heading = header;
             foreach (var formatted in AgentChatReplySender.FormatText(reply.Text, task.Locale, key => Resources.GetString(key, culture)))
             {
                 var message = heading is null ? formatted : formatted with
@@ -92,7 +87,9 @@ internal sealed class AgentScheduledTaskRunner(
             }
 
             await historyStore.AppendAsync(
-                user, task.Text, reply.Text, messageOption.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
+                user,
+                $"[System event, not a user message] The scheduled task with the following text has run and its answer was sent to the user:\n{task.Text}",
+                reply.Text, messageOption.MaxHistoryMessageCount, cancellationToken).ConfigureAwait(false);
 
             return AgentScheduledTaskRunStatus.Sent;
         }
@@ -102,7 +99,7 @@ internal sealed class AgentScheduledTaskRunner(
 
             try
             {
-                await SendNoticeAsync(task, culture, "ScheduledRunFailed", cancellationToken).ConfigureAwait(false);
+                await SendNoticeAsync(task, header, culture, "ScheduledRunFailed", cancellationToken).ConfigureAwait(false);
             }
             catch (Exception failure) when (failure is not OperationCanceledException)
             {
@@ -113,8 +110,23 @@ internal sealed class AgentScheduledTaskRunner(
         }
     }
 
-    private ValueTask SendNoticeAsync(AgentScheduledTask task, CultureInfo culture, string key, CancellationToken cancellationToken)
+    private static string BuildHeader(string taskText)
+    {
+        var taskLine = string.Join(' ', taskText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var text = new StringInfo(taskLine);
+        if (text.LengthInTextElements > 60)
+        {
+            taskLine = text.SubstringByTextElements(0, 59) + "…";
+        }
+
+        return "⏰ " + WebUtility.HtmlEncode(taskLine);
+    }
+
+    private ValueTask SendNoticeAsync(
+        AgentScheduledTask task, string header, CultureInfo culture, string key, CancellationToken cancellationToken)
         =>
         sender.SendAsync(
-            task.TelegramChatId, new(WebUtility.HtmlEncode(Resources.GetString(key, culture)!), IsRich: false), cancellationToken);
+            task.TelegramChatId,
+            new(header + "\n" + WebUtility.HtmlEncode(Resources.GetString(key, culture)!), IsRich: false),
+            cancellationToken);
 }
