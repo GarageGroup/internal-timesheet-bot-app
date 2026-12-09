@@ -19,7 +19,7 @@ namespace GarageGroup.Internal.Timesheet;
 
 partial class ApplicationHost
 {
-    private static IServiceCollection RegisterAgent(this IServiceCollection services)
+    internal static IServiceCollection RegisterAgent(this IServiceCollection services)
         =>
         services
         .AddSingleton(static serviceProvider => AgentOptionReader.Read(serviceProvider.GetRequiredService<IConfiguration>()))
@@ -29,6 +29,25 @@ partial class ApplicationHost
                 ? service
                 : new MissingAgentUserTokenProvider())
         .AddSingleton<IAgentScheduledTaskStore>(ResolveAgentScheduledTaskStore)
+        .AddSingleton<IAgentHistoryStore>(ResolveAgentHistoryStore)
+        .AddScoped<IAgentScheduledTaskSender>(static services => new AgentScheduledTaskSender(
+            services.GetRequiredService<BotProvider>().BotApi,
+            services.GetRequiredService<ILogger<AgentScheduledTaskSender>>()))
+        .AddScoped<IAgentScheduledTaskRunner>(static services => new AgentScheduledTaskRunner(
+            services.GetRequiredService<AgentChatFeature>().Service,
+            services.GetRequiredService<IAgentScheduledTaskSender>(),
+            services.GetRequiredService<IAgentScheduledTaskStore>(),
+            services.GetRequiredService<IAgentHistoryStore>(),
+            services.GetRequiredService<AgentOption>().Message,
+            services.GetRequiredService<ILogger<AgentScheduledTaskRunner>>()))
+        .AddScoped<IAgentScheduledTaskDispatcher>(static services =>
+            services.GetRequiredService<AgentOption>().ScheduleEnabled
+                ? new AgentScheduledTaskDispatcher(
+                    services.GetRequiredService<IAgentScheduledTaskStore>(),
+                    services.GetRequiredService<IAgentScheduledTaskRunner>(),
+                    TimeProvider.System,
+                    services.GetRequiredService<ILogger<AgentScheduledTaskDispatcher>>())
+                : new DisabledAgentScheduledTaskDispatcher())
         .AddSingleton(ResolveAgentChatFeature)
         .AddSingleton(ResolveAgentServiceHealthPing)
         .AddSingleton(ResolveAgentChatModelHealthPing);
@@ -39,6 +58,13 @@ partial class ApplicationHost
         return new TableAgentScheduledTaskStore(
             new TableClient(storage.ConnectionString, storage.ScheduledTaskTableName),
             serviceProvider.GetRequiredService<ILogger<TableAgentScheduledTaskStore>>());
+    }
+
+    private static IAgentHistoryStore ResolveAgentHistoryStore(IServiceProvider serviceProvider)
+    {
+        var storage = serviceProvider.GetRequiredService<AgentOption>().Storage;
+        return new TableAgentHistoryStore(
+            new TableClient(storage.ConnectionString, storage.ConversationTableName), TimeProvider.System);
     }
 
     // The services the agent cannot answer without: the Timesheet API and the specification of every required tool.
@@ -192,8 +218,7 @@ partial class ApplicationHost
         var chatService = new AgentChatService(
             kernelFactory: new FoundryAgentKernelFactory(option.Foundry, foundryCredential),
             toolLoader: toolLoader,
-            historyStore: new TableAgentHistoryStore(
-                new TableClient(option.Storage.ConnectionString, option.Storage.ConversationTableName), timeProvider),
+            historyStore: serviceProvider.GetRequiredService<IAgentHistoryStore>(),
             actionStore: new TableAgentActionStore(
                 new TableClient(option.Storage.ConnectionString, option.Storage.ActionTableName)),
             entityCache: new AgentEntityCache(

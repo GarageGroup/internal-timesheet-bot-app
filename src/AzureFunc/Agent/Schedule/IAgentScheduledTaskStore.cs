@@ -22,6 +22,7 @@ internal interface IAgentScheduledTaskStore
     ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken);
 
+    // Returns due tasks in ascending order of NextRunAt.
     ValueTask<IReadOnlyList<AgentScheduledTask>> GetDueAsync(DateTimeOffset now, int maxCount, CancellationToken cancellationToken);
 
     ValueTask<bool> TryClaimAsync(AgentScheduledTask task, DateTimeOffset? nextRunAt, CancellationToken cancellationToken);
