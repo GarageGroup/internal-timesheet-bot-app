@@ -143,6 +143,7 @@
   <data name="Arg_update_meeting_description" xml:space="preserve"><value>Описание</value></data>
   <data name="Arg_update_meeting_location" xml:space="preserve"><value>Место</value></data>
   <data name="Arg_update_meeting_isOnlineMeeting" xml:space="preserve"><value>Ссылка Teams</value></data>
+  <data name="Arg_update_meeting_attendees" xml:space="preserve"><value>Участники</value></data>
   <data name="Arg_update_meeting_addAttendees" xml:space="preserve"><value>Пригласить</value></data>
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Убрать</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Убрать проект</value></data>

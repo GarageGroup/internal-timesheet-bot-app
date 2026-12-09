@@ -1420,6 +1420,24 @@ public static class AgentToolActionPreviewTest
         Assert.Contains("<tr><th align=\"left\">Интервал</th><td>2</td></tr>", rich);
     }
 
+    [Fact]
+    public static void Build_AttendeesWithScheduleIcons_ExpectTranslatedNamesWithIcons()
+    {
+        var localizer = new DictionaryLocalizer(
+            new() { ["PreviewHint"] = "Проверьте параметры.", ["Arg_create_meeting_attendees"] = "Участники", ["Value_me"] = "Я" });
+
+        var action = CreateAction(
+            "create_meeting", new AgentActionArgument("attendees", "me, anna@example.com", "me 🟡, Anna Test 🔴"));
+
+        var (rich, fallback) = AgentToolActionPreview.Build(action, localizer, "ru");
+
+        // The preview is HTML: an icon outside the basic plane is written as a character reference
+        var expected = System.Net.WebUtility.HtmlEncode("Я 🟡, Anna Test 🔴");
+
+        Assert.Contains($"<td>{expected}</td>", rich, StringComparison.Ordinal);
+        Assert.Contains(expected, fallback, StringComparison.Ordinal);
+    }
+
     private static AgentPendingAction CreateAction(string functionName, params AgentActionArgument[] arguments)
         =>
         new("id", new(15, 27), [new("Timesheet", functionName, "{}", arguments)], DateTimeOffset.MaxValue);
