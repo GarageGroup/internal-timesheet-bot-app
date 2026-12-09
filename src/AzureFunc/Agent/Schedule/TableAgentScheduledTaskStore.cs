@@ -82,6 +82,32 @@ internal sealed class TableAgentScheduledTaskStore(
         return await DeleteAsync(GetPartitionKey(telegramUserId), taskId, ETag.All, cancellationToken).ConfigureAwait(false);
     }
 
+    public async ValueTask<bool> UpdateAsync(AgentScheduledTask task, CancellationToken cancellationToken)
+    {
+        if (AgentScheduledTask.IsValidId(task.Id) is false || string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
+        {
+            return false;
+        }
+
+        if (AgentScheduleValidator.GetError(task.Schedule) is { } error)
+        {
+            throw new ArgumentException(error, nameof(task));
+        }
+
+        await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Replace removes the properties the new schedule does not have, such as the date of a once task
+            _ = await tableClient.UpdateEntityAsync(
+                ToEntity(task), new ETag(task.Version), TableUpdateMode.Replace, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (RequestFailedException exception) when (exception.Status is 404 or 412)
+        {
+            return false;
+        }
+    }
+
     public async ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {

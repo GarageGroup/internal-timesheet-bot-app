@@ -159,7 +159,18 @@ internal sealed class AgentToolInvocationFilter(
         {
             try
             {
-                previewArguments = await schedule.GetPreviewAsync(function.Name, arguments, context.CancellationToken).ConfigureAwait(false);
+                var plugin = schedule;
+
+                // Without a time zone from the user the task gets the time zone of the user's Outlook
+                if (function.Name is AgentScheduledTaskPlugin.CreateFunctionName && arguments.ContainsKey("timeZone") is false &&
+                    await AgentUserTimeZoneLoader.FindAsync(
+                        context.Kernel, noConfirmationFunctions, entityCache, telegramUserId, schedule.Now, logger, context.CancellationToken)
+                        .ConfigureAwait(false) is { } userTimeZone)
+                {
+                    plugin = schedule.WithTimeZone(userTimeZone);
+                }
+
+                previewArguments = await plugin.GetPreviewAsync(function.Name, arguments, context.CancellationToken).ConfigureAwait(false);
             }
             catch (InvalidOperationException exception)
             {

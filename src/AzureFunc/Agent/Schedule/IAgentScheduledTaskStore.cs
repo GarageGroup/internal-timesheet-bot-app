@@ -19,6 +19,10 @@ internal interface IAgentScheduledTaskStore
 
     ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken);
 
+    // Replaces the text, the schedule and the next run of the task. Returns false if the task has been deleted
+    // or changed since it was read: the version of the task must be the stored one
+    ValueTask<bool> UpdateAsync(AgentScheduledTask task, CancellationToken cancellationToken);
+
     ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken);
 

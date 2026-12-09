@@ -175,6 +175,7 @@
   <data name="Title_create-scheduled-task" xml:space="preserve"><value>Create a scheduled task</value></data>
   <data name="Title_delete-scheduled-task" xml:space="preserve"><value>Delete a scheduled task</value></data>
   <data name="Title_resume-scheduled-task" xml:space="preserve"><value>Resume a scheduled task</value></data>
+  <data name="Title_update-scheduled-task" xml:space="preserve"><value>Change a scheduled task</value></data>
   <data name="Arg_taskText" xml:space="preserve"><value>Task</value></data>
   <data name="Arg_scheduleKind" xml:space="preserve"><value>Frequency</value></data>
   <data name="Arg_scheduleDate" xml:space="preserve"><value>Date</value></data>
