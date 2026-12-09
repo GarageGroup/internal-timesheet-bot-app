@@ -128,8 +128,9 @@ if [[ -n "${CALENDAR_MCP_URL:-}" ]]; then
     'Agent__Tools__1__IsOptional=true'
   )
 
-  # Reading the calendar and finding people run right away; creating, changing, cancelling and answering need the button
-  read -r -a calendar_operations <<< "${CALENDAR_NO_CONFIRMATION_OPERATIONS:-list_meetings find_people get_meeting get_my_profile}"
+  # Reading the calendar, finding people and reading their free and busy time run right away;
+  # creating, changing, cancelling and answering need the button
+  read -r -a calendar_operations <<< "${CALENDAR_NO_CONFIRMATION_OPERATIONS:-list_meetings find_people get_meeting get_my_profile get_schedule}"
   for index in "${!calendar_operations[@]}"; do
     agent_settings+=("Agent__Tools__1__NoConfirmationOperations__${index}=${calendar_operations[$index]}")
   done

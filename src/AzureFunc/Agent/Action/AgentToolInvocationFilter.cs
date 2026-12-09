@@ -174,7 +174,7 @@ internal sealed class AgentToolInvocationFilter(
         }
         else
         {
-            await LoadMeetingAsync(context, arguments).ConfigureAwait(false);
+            var meetingJson = await LoadMeetingAsync(context, arguments).ConfigureAwait(false);
             var preview = new List<AgentActionArgument>(arguments.Count);
             foreach (var argument in arguments)
             {
@@ -182,6 +182,7 @@ internal sealed class AgentToolInvocationFilter(
                     await CreateArgumentAsync(argument.Key, argument.Value, context.CancellationToken).ConfigureAwait(false));
             }
 
+            await AddAttendeeStatusesAsync(context, arguments, meetingJson, preview).ConfigureAwait(false);
             previewArguments = [.. preview];
         }
 
@@ -250,20 +251,33 @@ internal sealed class AgentToolInvocationFilter(
 
     private static readonly string[] GetMeetingArgumentNames = [MeetingIdName, "meetingStart", "meetingSubject"];
 
-    private readonly HashSet<string> loadedMeetingIds = new(StringComparer.Ordinal);
+    // The meetings read in this turn by their ids; null for a meeting that could not be read
+    private readonly Dictionary<string, string?> loadedMeetings = new(StringComparer.Ordinal);
 
-    private async Task LoadMeetingAsync(AutoFunctionInvocationContext context, Dictionary<string, JsonElement> arguments)
+    // Returns the meeting as get_meeting gave it, or null if it is not read
+    private async Task<string?> LoadMeetingAsync(AutoFunctionInvocationContext context, Dictionary<string, JsonElement> arguments)
     {
         var pluginName = context.Function.PluginName;
 
         if (MeetingChangeFunctionNames.Contains(context.Function.Name, StringComparer.OrdinalIgnoreCase) is false ||
             arguments.TryGetValue(MeetingIdName, out var meetingId) is false || meetingId.ValueKind is not JsonValueKind.String ||
-            string.IsNullOrWhiteSpace(meetingId.GetString()) || loadedMeetingIds.Add(meetingId.GetString()!) is false ||
-            RequiresConfirmation(noConfirmationFunctions, pluginName, GetMeetingFunctionName) ||
+            string.IsNullOrWhiteSpace(meetingId.GetString()))
+        {
+            return null;
+        }
+
+        if (loadedMeetings.TryGetValue(meetingId.GetString()!, out var loaded))
+        {
+            return loaded;
+        }
+
+        if (RequiresConfirmation(noConfirmationFunctions, pluginName, GetMeetingFunctionName) ||
             context.Kernel.Plugins.TryGetFunction(pluginName, GetMeetingFunctionName, out var getMeeting) is false)
         {
-            return;
+            return null;
         }
+
+        loadedMeetings[meetingId.GetString()!] = null;
 
         try
         {
@@ -279,13 +293,116 @@ internal sealed class AgentToolInvocationFilter(
             }
 
             var result = await getMeeting.InvokeAsync(context.Kernel, getArguments, context.CancellationToken).ConfigureAwait(false);
-            await entityCache.RememberAsync(telegramUserId, result.ToString(), context.CancellationToken).ConfigureAwait(false);
+            var text = result.ToString();
+
+            await entityCache.RememberAsync(telegramUserId, text, context.CancellationToken).ConfigureAwait(false);
+            loadedMeetings[meetingId.GetString()!] = text;
+
+            return text;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // The change is shown with what the bot knows of the meeting
             logger.LogWarning(exception, "Failed to get the meeting before its change is shown");
+            return null;
         }
+    }
+
+    // A new meeting and a change of the time or of the people of a meeting show whether every attendee is free at that time:
+    // an icon after the name. The bot asks the calendar itself, so the statuses do not depend on the model.
+    // Without get_schedule, or when it fails, the meeting is shown without the statuses
+    private async Task AddAttendeeStatusesAsync(
+        AutoFunctionInvocationContext context, Dictionary<string, JsonElement> arguments, string? meetingJson, List<AgentActionArgument> preview)
+    {
+        var pluginName = context.Function.PluginName;
+
+        var request = context.Function.Name switch
+        {
+            AgentMeetingSchedule.CreateFunctionName => AgentMeetingSchedule.ForCreate(arguments),
+            AgentMeetingSchedule.UpdateFunctionName => AgentMeetingSchedule.ForUpdate(arguments, meetingJson),
+            _ => null
+        };
+
+        if (request is null ||
+            RequiresConfirmation(noConfirmationFunctions, pluginName, AgentMeetingSchedule.FunctionName) ||
+            context.Kernel.Plugins.TryGetFunction(pluginName, AgentMeetingSchedule.FunctionName, out var getSchedule) is false)
+        {
+            return;
+        }
+
+        AgentPersonStatus[] statuses;
+        try
+        {
+            var scheduleArguments = new KernelArguments
+            {
+                ["people"] = JsonSerializer.SerializeToElement(request.People),
+                ["from"] = request.From,
+                ["to"] = request.To
+            };
+
+            // Only the arguments the function has are passed: an unknown argument may be rejected
+            if (request.TimeZone is not null && getSchedule.Metadata.Parameters.Any(static parameter => parameter.Name is "timeZone"))
+            {
+                scheduleArguments["timeZone"] = request.TimeZone;
+            }
+
+            var result = await getSchedule.InvokeAsync(context.Kernel, scheduleArguments, context.CancellationToken).ConfigureAwait(false);
+            statuses = AgentMeetingSchedule.ReadStatuses(result.ToString());
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Failed to get the schedule of the attendees before the meeting is shown");
+            return;
+        }
+
+        if (statuses.Length is 0)
+        {
+            return;
+        }
+
+        var listName = context.Function.Name is AgentMeetingSchedule.CreateFunctionName
+            ? AgentMeetingSchedule.AttendeesName
+            : AgentMeetingSchedule.AddAttendeesName;
+
+        var index = preview.FindIndex(argument => argument.Name == listName);
+        if (index >= 0 && arguments.TryGetValue(listName, out var list) && list.ValueKind is JsonValueKind.Array)
+        {
+            var items = list.EnumerateArray()
+                .Where(static item => item.ValueKind is JsonValueKind.String)
+                .Select(static item => item.GetString().OrEmpty())
+                .ToArray();
+
+            preview[index] = preview[index] with
+            {
+                Display = await DescribeAttendeesAsync(items, statuses, context.CancellationToken).ConfigureAwait(false)
+            };
+        }
+
+        // The people who stay in a meeting moved to another time have no argument: they get a row of their own
+        if (request.Existing.Length > 0)
+        {
+            preview.Add(
+                new(
+                    AgentMeetingSchedule.AttendeesName,
+                    string.Join(", ", request.Existing),
+                    await DescribeAttendeesAsync(request.Existing, statuses, context.CancellationToken).ConfigureAwait(false)));
+        }
+    }
+
+    // "Anna Ivanova 🟢, Ivan Petrov 🔴": every attendee by the name, if it is known, with the icon of the status
+    private async ValueTask<string> DescribeAttendeesAsync(string[] attendees, AgentPersonStatus[] statuses, CancellationToken cancellationToken)
+    {
+        var result = new string[attendees.Length];
+
+        for (var index = 0; index < attendees.Length; index++)
+        {
+            var name = await entityCache.FindDisplayAsync(telegramUserId, attendees[index], cancellationToken).ConfigureAwait(false) ?? attendees[index];
+            var icon = AgentScheduleIcon.Find(AgentMeetingSchedule.FindStatus(statuses, attendees[index]));
+
+            result[index] = icon is null ? name : name + " " + icon;
+        }
+
+        return string.Join(", ", result);
     }
 
     private async Task<string> AddUserProjectsAsync(AutoFunctionInvocationContext context, string searchResultText)

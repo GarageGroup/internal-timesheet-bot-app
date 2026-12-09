@@ -280,7 +280,7 @@ internal static partial class AgentToolActionPreview
                         ?? Find(localizer, ValuePrefix + match.Groups[1].Value)
                         ?? match.Groups[1].Value)
                 .Split(", ")
-                .Select(item => Find(localizer, ValuePrefix + item) ?? item));
+                .Select(item => TranslateItem(item, localizer)));
 
         // A date and time, such as the start of a meeting, is shown as the date and the time of day the model passed.
         // The offset is not shown: the model passes the time in the time zone of the user
@@ -296,6 +296,13 @@ internal static partial class AgentToolActionPreview
             match => DateOnly.TryParseExact(match.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
                 ? AgentDateFormat.Format(date, locale)
                 : match.Value);
+    }
+
+    // An attendee of a meeting may have the icon of the free or busy status after the name: "me 🟢" is shown as "Я 🟢"
+    private static string TranslateItem(string item, IStringLocalizer localizer)
+    {
+        var (text, icon) = AgentScheduleIcon.Split(item);
+        return (Find(localizer, ValuePrefix + text) ?? text) + icon;
     }
 
     private static string JoinIcon(string? icon, string text)

@@ -126,6 +126,7 @@
   <data name="Arg_update_meeting_description" xml:space="preserve"><value>Description</value></data>
   <data name="Arg_update_meeting_location" xml:space="preserve"><value>Place</value></data>
   <data name="Arg_update_meeting_isOnlineMeeting" xml:space="preserve"><value>Teams link</value></data>
+  <data name="Arg_update_meeting_attendees" xml:space="preserve"><value>Attendees</value></data>
   <data name="Arg_update_meeting_addAttendees" xml:space="preserve"><value>Invite</value></data>
   <data name="Arg_update_meeting_removeAttendees" xml:space="preserve"><value>Remove</value></data>
   <data name="Arg_update_meeting_removeProject" xml:space="preserve"><value>Remove the project</value></data>
