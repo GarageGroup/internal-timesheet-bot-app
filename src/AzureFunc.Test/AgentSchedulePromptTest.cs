@@ -9,10 +9,10 @@ public static class AgentSchedulePromptTest
 {
     [Theory]
     [InlineData(false, "Before\r\nAfter")]
-    [InlineData(true, "Before\r\nScheduled tasks\r\nAfter")]
+    [InlineData(true, "Before\r\nScheduled requests\r\nAfter")]
     public static void Apply_OrderedMarkers_ExpectPromptForSwitch(bool enabled, string expected)
     {
-        const string prompt = "Before\r\n[[Schedule:start]]\r\nScheduled tasks\r\n[[Schedule:end]]\r\nAfter";
+        const string prompt = "Before\r\n[[Schedule:start]]\r\nScheduled requests\r\n[[Schedule:end]]\r\nAfter";
 
         Assert.Equal(expected, AgentSchedulePrompt.Apply(prompt, enabled, NullLogger.Instance));
     }
@@ -28,9 +28,9 @@ public static class AgentSchedulePromptTest
     }
 
     [Theory]
-    [InlineData("[[Schedule:start]]\nScheduled tasks")]
-    [InlineData("Scheduled tasks\n[[Schedule:end]]")]
-    [InlineData("[[Schedule:end]]\nScheduled tasks\n[[Schedule:start]]")]
+    [InlineData("[[Schedule:start]]\nScheduled requests")]
+    [InlineData("Scheduled requests\n[[Schedule:end]]")]
+    [InlineData("[[Schedule:end]]\nScheduled requests\n[[Schedule:start]]")]
     public static void Apply_InvalidMarkers_ExpectOriginalPromptAndOneWarning(string prompt)
     {
         var logger = new WarningLogger();
@@ -50,7 +50,7 @@ public static class AgentSchedulePromptTest
         var actual = AgentSchedulePrompt.Apply(prompt, false, NullLogger.Instance);
 
         Assert.DoesNotContain("Schedule", actual);
-        Assert.DoesNotContain("list-scheduled-tasks", actual);
+        Assert.DoesNotContain("list-scheduled-requests", actual);
     }
 
     private sealed class WarningLogger : ILogger

@@ -21,7 +21,7 @@ internal sealed class AgentToolInvocationFilter(
     AgentEntityCache entityCache,
     long telegramUserId,
     ILogger logger,
-    AgentScheduledTaskPlugin? schedule = null)
+    AgentScheduledRequestPlugin? schedule = null)
     : IAutoFunctionInvocationFilter
 {
     internal const string PreparedResult =
@@ -86,8 +86,8 @@ internal sealed class AgentToolInvocationFilter(
     internal static bool RequiresConfirmation(
         IReadOnlySet<string> noConfirmationFunctions, string? toolName, string functionName, bool scheduleConnected = false)
         =>
-        scheduleConnected && toolName is AgentScheduledTaskPlugin.PluginName
-            ? functionName is not AgentScheduledTaskPlugin.ListFunctionName
+        scheduleConnected && toolName is AgentScheduledRequestPlugin.PluginName
+            ? functionName is not AgentScheduledRequestPlugin.ListFunctionName
             : noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
               noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false;
 
@@ -155,14 +155,14 @@ internal sealed class AgentToolInvocationFilter(
             .ToDictionary(static argument => argument.Key, static argument => ToJsonElement(argument.Value!), StringComparer.Ordinal);
 
         AgentActionArgument[] previewArguments;
-        if (schedule is not null && function.PluginName is AgentScheduledTaskPlugin.PluginName)
+        if (schedule is not null && function.PluginName is AgentScheduledRequestPlugin.PluginName)
         {
             try
             {
                 var plugin = schedule;
 
-                // Without a time zone from the user the task gets the time zone of the user's Outlook
-                if (function.Name is AgentScheduledTaskPlugin.CreateFunctionName && arguments.ContainsKey("timeZone") is false &&
+                // Without a time zone from the user the request gets the time zone of the user's Outlook
+                if (function.Name is AgentScheduledRequestPlugin.CreateFunctionName && arguments.ContainsKey("timeZone") is false &&
                     await AgentUserTimeZoneLoader.FindAsync(
                         context.Kernel, noConfirmationFunctions, entityCache, telegramUserId, schedule.Now, logger, context.CancellationToken)
                         .ConfigureAwait(false) is { } userTimeZone)

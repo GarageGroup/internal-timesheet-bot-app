@@ -262,7 +262,6 @@ shared dependencies. Для уже существующей Function App её ф
 | `CALENDAR_MCP_AUDIENCE` | Audience токена пользователя для MCP-сервера календаря. По умолчанию `api://<AGENT_SIGN_IN_CLIENT_ID>`: сервер принимает токен приложения входа и обменивает его на токен Microsoft Graph |
 | `CALENDAR_NO_CONFIRMATION_OPERATIONS` | Инструменты календаря через пробел, которые выполняются без кнопки «Подтвердить». По умолчанию `list_meetings find_people get_meeting get_my_profile get_schedule`: без `get_schedule` в этом списке бот не показывает занятость участников в карточке встречи; создание, изменение, отмена и ответ на приглашение всегда подтверждаются |
 | `PRODUCTION_CALENDAR_PATH` | Необязательный URL suffix API производственного календаря в общем APIM: `production-calendar-test` для Test, `production-calendar-prod` для Prod. Если не задан, бот не отвечает на вопросы о рабочих днях. OpenAPI-описание бот читает из общего Swagger API (`/swagger/production-calendar/swagger.json`) с ключом `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY`, поэтому в окружении должна быть выложена версия сервиса календаря, которая публикует там описание; если описание недоступно, бот работает без календаря |
-| `AGENT_SCHEDULE_ENABLED` | Включает задачи по расписанию в среде: `true` или `false`. Test использует `true`, Prod — `false`. Если переменная не задана, функция выключена; другое значение останавливает установку настроек. Попадает в настройку `Agent__Schedule__Enabled` |
 
 #### Системный промпт
 

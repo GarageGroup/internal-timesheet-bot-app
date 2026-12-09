@@ -32,13 +32,13 @@ public static class AgentToolActionPreviewTest
         });
 
     [Fact]
-    public static void Build_ScheduledTaskUpdate_ExpectChangedAndRemovedValuesStruckOut()
+    public static void Build_ScheduledRequestUpdate_ExpectChangedAndRemovedValuesStruckOut()
     {
         var localizer = new DictionaryLocalizer(new()
         {
             ["PreviewHint"] = "Проверьте параметры.",
-            ["Title_update-scheduled-task"] = "Изменить задачу по расписанию",
-            ["Arg_taskText"] = "Задача",
+            ["Title_update-scheduled-request"] = "Изменить запрос по расписанию",
+            ["Arg_requestText"] = "Запрос",
             ["Arg_scheduleKind"] = "Периодичность",
             ["Arg_scheduleDays"] = "Дни недели",
             ["Arg_scheduleTime"] = "Время",
@@ -50,16 +50,16 @@ public static class AgentToolActionPreviewTest
             ["TimeZone_Asia/Jerusalem"] = "Израиль"
         });
         var action = CreateAction(
-            "update-scheduled-task",
-            new("taskId", "task1")
+            "update-scheduled-request",
+            new("requestId", "request1")
             {
                 Details =
                 [
-                    new("taskText", "Send my agenda"), new("scheduleKind", "once"), new("scheduleTime", "18:00"),
+                    new("requestText", "Send my agenda"), new("scheduleKind", "once"), new("scheduleTime", "18:00"),
                     new("scheduleZone", "Asia/Jerusalem"), new("scheduleDate", "2026-12-10")
                 ]
             },
-            new("taskText", "Send my agenda"),
+            new("requestText", "Send my agenda"),
             new("scheduleKind", "weekly"),
             new("scheduleTime", "18:30"),
             new("scheduleZone", "Asia/Jerusalem"),
@@ -68,8 +68,8 @@ public static class AgentToolActionPreviewTest
         var (rich, fallback) = AgentToolActionPreview.Build(action, localizer, "ru");
 
         Assert.Equal(
-            "<p><b>Изменить задачу по расписанию</b></p><table compact>" +
-            "<tr><th align=\"left\">Задача</th><td>Send my agenda</td></tr>" +
+            "<p><b>Изменить запрос по расписанию</b></p><table compact>" +
+            "<tr><th align=\"left\">Запрос</th><td>Send my agenda</td></tr>" +
             "<tr><th align=\"left\">Периодичность</th><td><s>Однократно</s><br>Каждую неделю</td></tr>" +
             "<tr><th align=\"left\">Время</th><td><s>18:00</s><br>18:30</td></tr>" +
             "<tr><th align=\"left\">Часовой пояс</th><td>Израиль</td></tr>" +
@@ -79,19 +79,19 @@ public static class AgentToolActionPreviewTest
             rich);
         Assert.Contains("<b>Время:</b> <s>18:00</s> → 18:30", fallback);
         Assert.Contains("<b>Дата:</b> <s>10 декабря 2026, четверг</s>\n", fallback);
-        Assert.DoesNotContain("task1", rich);
+        Assert.DoesNotContain("request1", rich);
     }
 
     [Theory]
-    [InlineData("create-scheduled-task", "Создать задачу по расписанию")]
-    [InlineData("delete-scheduled-task", "Удалить задачу по расписанию")]
-    [InlineData("resume-scheduled-task", "Возобновить задачу по расписанию")]
-    public static void Build_ScheduledTaskAction_ExpectLocalizedScheduleAndExactTaskText(string function, string title)
+    [InlineData("create-scheduled-request", "Создать запрос по расписанию")]
+    [InlineData("delete-scheduled-request", "Удалить запрос по расписанию")]
+    [InlineData("resume-scheduled-request", "Возобновить запрос по расписанию")]
+    public static void Build_ScheduledRequestAction_ExpectLocalizedScheduleAndExactRequestText(string function, string title)
     {
         var localizer = new DictionaryLocalizer(new()
         {
             ["Title_" + function] = title,
-            ["Arg_taskText"] = "Задача",
+            ["Arg_requestText"] = "Запрос",
             ["Arg_scheduleKind"] = "Периодичность",
             ["Arg_scheduleDays"] = "Дни недели",
             ["Arg_scheduleTime"] = "Время",
@@ -103,7 +103,7 @@ public static class AgentToolActionPreviewTest
         });
         var action = CreateAction(
             function,
-            new("taskText", "Send <agenda> for 2026-12-07"),
+            new("requestText", "Send <agenda> for 2026-12-07"),
             new("scheduleKind", "weekly"),
             new("scheduleDays", "monday"),
             new("scheduleTime", "16:30"),

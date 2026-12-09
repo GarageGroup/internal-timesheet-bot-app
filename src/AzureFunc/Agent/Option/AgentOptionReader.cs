@@ -32,9 +32,8 @@ internal static partial class AgentOptionReader
                 ConnectionString: section["Storage:ConnectionString"].OrNullIfWhiteSpace() ?? configuration["AzureWebJobsStorage"].OrEmpty(),
                 ConversationTableName: section["Storage:ConversationTableName"].OrNullIfWhiteSpace() ?? DefaultConversationTableName)
             {
-                ScheduledTaskTableName = ReadScheduledTaskTableName(section["Storage:ScheduledTaskTableName"])
+                ScheduledRequestTableName = ReadScheduledRequestTableName(section["Storage:ScheduledRequestTableName"])
             },
-            ScheduleEnabled = ReadScheduleEnabled(section["Schedule:Enabled"]),
             Tools = tools,
             SignIn = signIn,
             Voice = ReadVoice(section.GetSection("Voice")),
@@ -43,20 +42,13 @@ internal static partial class AgentOptionReader
         };
     }
 
-    private static bool ReadScheduleEnabled(string? value)
-        =>
-        string.IsNullOrWhiteSpace(value) ? false :
-        bool.TryParse(value, out var enabled)
-            ? enabled
-            : throw new InvalidOperationException("Agent:Schedule:Enabled must be a boolean.");
-
-    private static string ReadScheduledTaskTableName(string? value)
+    private static string ReadScheduledRequestTableName(string? value)
     {
-        var name = value.OrNullIfWhiteSpace() ?? AgentStorageOption.DefaultScheduledTaskTableName;
+        var name = value.OrNullIfWhiteSpace() ?? AgentStorageOption.DefaultScheduledRequestTableName;
         if (name.Length is < 3 or > 63 || char.IsAsciiLetter(name[0]) is false ||
             name.Any(static character => char.IsAsciiLetterOrDigit(character) is false))
         {
-            throw new InvalidOperationException("Agent:Storage:ScheduledTaskTableName must be a valid Azure table name.");
+            throw new InvalidOperationException("Agent:Storage:ScheduledRequestTableName must be a valid Azure table name.");
         }
 
         return name;

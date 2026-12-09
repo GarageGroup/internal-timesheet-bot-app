@@ -28,36 +28,33 @@ partial class ApplicationHost
             static serviceProvider => serviceProvider.GetRequiredService<AgentSignInRuntime>().Service is AgentSignInService service
                 ? service
                 : new MissingAgentUserTokenProvider())
-        .AddSingleton<IAgentScheduledTaskStore>(ResolveAgentScheduledTaskStore)
+        .AddSingleton<IAgentScheduledRequestStore>(ResolveAgentScheduledRequestStore)
         .AddSingleton<IAgentHistoryStore>(ResolveAgentHistoryStore)
-        .AddScoped<IAgentScheduledTaskSender>(static services => new AgentScheduledTaskSender(
+        .AddScoped<IAgentScheduledRequestSender>(static services => new AgentScheduledRequestSender(
             services.GetRequiredService<BotProvider>().BotApi,
-            services.GetRequiredService<ILogger<AgentScheduledTaskSender>>()))
-        .AddScoped<IAgentScheduledTaskRunner>(static services => new AgentScheduledTaskRunner(
+            services.GetRequiredService<ILogger<AgentScheduledRequestSender>>()))
+        .AddScoped<IAgentScheduledRequestRunner>(static services => new AgentScheduledRequestRunner(
             services.GetRequiredService<AgentChatFeature>().Service,
-            services.GetRequiredService<IAgentScheduledTaskSender>(),
-            services.GetRequiredService<IAgentScheduledTaskStore>(),
+            services.GetRequiredService<IAgentScheduledRequestSender>(),
+            services.GetRequiredService<IAgentScheduledRequestStore>(),
             services.GetRequiredService<IAgentHistoryStore>(),
             services.GetRequiredService<AgentOption>().Message,
-            services.GetRequiredService<ILogger<AgentScheduledTaskRunner>>()))
-        .AddScoped<IAgentScheduledTaskDispatcher>(static services =>
-            services.GetRequiredService<AgentOption>().ScheduleEnabled
-                ? new AgentScheduledTaskDispatcher(
-                    services.GetRequiredService<IAgentScheduledTaskStore>(),
-                    services.GetRequiredService<IAgentScheduledTaskRunner>(),
-                    TimeProvider.System,
-                    services.GetRequiredService<ILogger<AgentScheduledTaskDispatcher>>())
-                : new DisabledAgentScheduledTaskDispatcher())
+            services.GetRequiredService<ILogger<AgentScheduledRequestRunner>>()))
+        .AddScoped<IAgentScheduledRequestDispatcher>(static services => new AgentScheduledRequestDispatcher(
+            services.GetRequiredService<IAgentScheduledRequestStore>(),
+            services.GetRequiredService<IAgentScheduledRequestRunner>(),
+            TimeProvider.System,
+            services.GetRequiredService<ILogger<AgentScheduledRequestDispatcher>>()))
         .AddSingleton(ResolveAgentChatFeature)
         .AddSingleton(ResolveAgentServiceHealthPing)
         .AddSingleton(ResolveAgentChatModelHealthPing);
 
-    private static IAgentScheduledTaskStore ResolveAgentScheduledTaskStore(IServiceProvider serviceProvider)
+    private static IAgentScheduledRequestStore ResolveAgentScheduledRequestStore(IServiceProvider serviceProvider)
     {
         var storage = serviceProvider.GetRequiredService<AgentOption>().Storage;
-        return new TableAgentScheduledTaskStore(
-            new TableClient(storage.ConnectionString, storage.ScheduledTaskTableName),
-            serviceProvider.GetRequiredService<ILogger<TableAgentScheduledTaskStore>>());
+        return new TableAgentScheduledRequestStore(
+            new TableClient(storage.ConnectionString, storage.ScheduledRequestTableName),
+            serviceProvider.GetRequiredService<ILogger<TableAgentScheduledRequestStore>>());
     }
 
     private static IAgentHistoryStore ResolveAgentHistoryStore(IServiceProvider serviceProvider)
@@ -232,7 +229,7 @@ partial class ApplicationHost
             timeProvider: timeProvider,
             logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<AgentChatService>(),
             userRuleStore: userRuleStore,
-            scheduledTaskStore: option.ScheduleEnabled ? serviceProvider.GetRequiredService<IAgentScheduledTaskStore>() : null);
+            scheduledRequestStore: serviceProvider.GetRequiredService<IAgentScheduledRequestStore>());
 
 #pragma warning disable SKEXP0010
         var voiceTranscriber = option.Voice is null

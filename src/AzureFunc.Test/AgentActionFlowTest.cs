@@ -736,18 +736,18 @@ public static class AgentActionFlowTest
             .Select(static tool => tool.GetProperty("function").GetProperty("name").GetString()!);
         Assert.Contains("Rules-save-user-rule", functions);
         Assert.DoesNotContain(functions, static name => name.StartsWith("Schedule-", StringComparison.Ordinal));
-        Assert.DoesNotContain("Задачи по расписанию", ReadSystemPrompt(Assert.Single(context.Model.Requests).Body));
+        Assert.DoesNotContain("Запросы по расписанию", ReadSystemPrompt(Assert.Single(context.Model.Requests).Body));
     }
 
     [Fact]
     public static async Task SendAsync_ScheduleIsEnabled_ExpectSchedulePromptSectionWithoutMarkers()
     {
-        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(), Text("Hello"));
+        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledRequestStore(), Text("Hello"));
 
         _ = await context.Service.SendAsync(new(User, "hello", "en"), TestContext.Current.CancellationToken);
 
         var prompt = ReadSystemPrompt(Assert.Single(context.Model.Requests).Body);
-        Assert.Contains("## Задачи по расписанию", prompt);
+        Assert.Contains("## Запросы по расписанию", prompt);
         Assert.DoesNotContain("[[Schedule:", prompt);
     }
 
@@ -755,10 +755,10 @@ public static class AgentActionFlowTest
     [InlineData("Europe/Moscow", null, "Europe/Moscow", "Moscow")]
     [InlineData("UnknownZone", null, "UTC", "UTC")]
     [InlineData("Europe/Moscow", "Europe/Berlin", "Europe/Berlin", "Berlin")]
-    public static async Task SendAsync_ModelCreatesScheduledTask_ExpectWriteOnlyAfterConfirmation(
+    public static async Task SendAsync_ModelCreatesScheduledRequest_ExpectWriteOnlyAfterConfirmation(
         string cachedZone, string? timeZone, string expectedZone, string expectedZoneLabel)
     {
-        var store = new InMemoryAgentScheduledTaskStore();
+        var store = new InMemoryAgentScheduledRequestStore();
         var entityStore = new InMemoryAgentEntityStore();
         var cancellationToken = TestContext.Current.CancellationToken;
         await entityStore.SaveAsync(User.TelegramUserId, [new(AgentEntityCache.UserTimeZoneKey, new(cachedZone))], cancellationToken);
@@ -766,13 +766,13 @@ public static class AgentActionFlowTest
         var arguments = JsonSerializer.Serialize(
             new { text = "Send my agenda", kind = "Weekly", time = "16:30", daysOfWeek = new[] { "Friday" }, timeZone },
             new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
-        var context = new FlowContext(entityStore, store, ToolCall("Schedule-create-scheduled-task", arguments), Text("Scheduled"));
+        var context = new FlowContext(entityStore, store, ToolCall("Schedule-create-scheduled-request", arguments), Text("Scheduled"));
 
         var request = "Send my agenda every Friday at 16:30" + (timeZone is null ? string.Empty : $" in {timeZone}");
         var prepared = await context.Service.SendAsync(new(User, request, "en"), cancellationToken);
         var action = Assert.IsType<AgentPendingAction>(prepared.Action);
         var call = Assert.Single(action.Calls);
-        Assert.Contains(new AgentActionArgument("taskText", "Send my agenda"), call.Arguments);
+        Assert.Contains(new AgentActionArgument("requestText", "Send my agenda"), call.Arguments);
         Assert.Contains(new AgentActionArgument("scheduleZone", expectedZone), call.Arguments);
         var factory = new ResourceManagerStringLocalizerFactory(
             Options.Create(new LocalizationOptions { ResourcesPath = "Resources" }), NullLoggerFactory.Instance);
@@ -784,20 +784,20 @@ public static class AgentActionFlowTest
         var outcome = await context.Service.ConfirmActionAsync(User, action.Id, "en", cancellationToken);
 
         Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
-        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
-        Assert.Equal("Send my agenda", task.Text);
-        Assert.Equal([DayOfWeek.Friday], task.Schedule.DaysOfWeek);
-        Assert.Equal(expectedZone, task.Schedule.TimeZoneId);
+        var stored = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal("Send my agenda", stored.Text);
+        Assert.Equal([DayOfWeek.Friday], stored.Schedule.DaysOfWeek);
+        Assert.Equal(expectedZone, stored.Schedule.TimeZoneId);
     }
 
     [Fact]
-    public static async Task SendAsync_ModelCreatesScheduledTaskWithTimeOnly_ExpectOnceTaskTodayAfterConfirmation()
+    public static async Task SendAsync_ModelCreatesScheduledRequestWithTimeOnly_ExpectOnceTaskTodayAfterConfirmation()
     {
-        var store = new InMemoryAgentScheduledTaskStore();
+        var store = new InMemoryAgentScheduledRequestStore();
         var cancellationToken = TestContext.Current.CancellationToken;
         var context = new FlowContext(
             new InMemoryAgentEntityStore(), store,
-            ToolCall("Schedule-create-scheduled-task", """{"text":"Send my agenda","time":"16:30"}"""), Text("Scheduled"));
+            ToolCall("Schedule-create-scheduled-request", """{"text":"Send my agenda","time":"16:30"}"""), Text("Scheduled"));
 
         var prepared = await context.Service.SendAsync(new(User, "Send my agenda at 16:30", "en"), cancellationToken);
 
@@ -809,20 +809,20 @@ public static class AgentActionFlowTest
         var outcome = await context.Service.ConfirmActionAsync(User, action.Id, "en", cancellationToken);
 
         Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
-        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
-        Assert.Equal(AgentScheduleKind.Once, task.Schedule.Kind);
-        Assert.Equal(new DateOnly(2026, 11, 27), task.Schedule.Date);
-        Assert.Equal(new DateTimeOffset(2026, 11, 27, 16, 30, 0, TimeSpan.Zero), task.NextRunAt);
+        var request = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal(AgentScheduleKind.Once, request.Schedule.Kind);
+        Assert.Equal(new DateOnly(2026, 11, 27), request.Schedule.Date);
+        Assert.Equal(new DateTimeOffset(2026, 11, 27, 16, 30, 0, TimeSpan.Zero), request.NextRunAt);
     }
 
     [Fact]
-    public static async Task SendAsync_ModelCreatesScheduledTaskForPassedTime_ExpectNoCardAndReasonForModel()
+    public static async Task SendAsync_ModelCreatesScheduledRequestForPassedTime_ExpectNoCardAndReasonForModel()
     {
-        var store = new InMemoryAgentScheduledTaskStore();
+        var store = new InMemoryAgentScheduledRequestStore();
         var cancellationToken = TestContext.Current.CancellationToken;
         var context = new FlowContext(
             new InMemoryAgentEntityStore(), store,
-            ToolCall("Schedule-create-scheduled-task", """{"text":"Send my agenda","time":"11:30"}"""), Text("This time has passed"));
+            ToolCall("Schedule-create-scheduled-request", """{"text":"Send my agenda","time":"11:30"}"""), Text("This time has passed"));
 
         var reply = await context.Service.SendAsync(new(User, "Send my agenda at 11:30", "en"), cancellationToken);
 
@@ -833,12 +833,12 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
-    public static async Task SendAsync_ModelUpdatesScheduledTask_ExpectOldValuesOnCardAndChangeOnlyAfterConfirmation()
+    public static async Task SendAsync_ModelUpdatesScheduledRequest_ExpectOldValuesOnCardAndChangeOnlyAfterConfirmation()
     {
-        var store = new InMemoryAgentScheduledTaskStore();
+        var store = new InMemoryAgentScheduledRequestStore();
         var cancellationToken = TestContext.Current.CancellationToken;
         await store.AddAsync(
-            new("task1", User.TelegramUserId, User.TelegramChatId, "Send my agenda",
+            new("request1", User.TelegramUserId, User.TelegramChatId, "Send my agenda",
                 new(AgentScheduleKind.Once, new(16, 30), "UTC") { Date = new(2026, 11, 28) }, DateTimeOffset.UnixEpoch)
             {
                 NextRunAt = new DateTimeOffset(2026, 11, 28, 16, 30, 0, TimeSpan.Zero)
@@ -847,9 +847,9 @@ public static class AgentActionFlowTest
 
         var context = new FlowContext(
             new InMemoryAgentEntityStore(), store,
-            ToolCall("Schedule-update-scheduled-task", """{"taskId":"task1","time":"18:00","date":"2026-11-27"}"""), Text("Changed"));
+            ToolCall("Schedule-update-scheduled-request", """{"requestId":"request1","time":"18:00","date":"2026-11-27"}"""), Text("Changed"));
 
-        var prepared = await context.Service.SendAsync(new(User, "Move the task to 18:00 today", "en"), cancellationToken);
+        var prepared = await context.Service.SendAsync(new(User, "Move the request to 18:00 today", "en"), cancellationToken);
 
         var call = Assert.Single(Assert.IsType<AgentPendingAction>(prepared.Action).Calls);
         var reference = Assert.Single(call.Arguments, static argument => argument.Details is not null);
@@ -861,23 +861,23 @@ public static class AgentActionFlowTest
         var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action!.Id, "en", cancellationToken);
 
         Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
-        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
-        Assert.Equal("task1", task.Id);
-        Assert.Equal(new TimeOnly(18, 0), task.Schedule.Time);
-        Assert.Equal(new DateOnly(2026, 11, 27), task.Schedule.Date);
-        Assert.Equal(new DateTimeOffset(2026, 11, 27, 18, 0, 0, TimeSpan.Zero), task.NextRunAt);
+        var request = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal("request1", request.Id);
+        Assert.Equal(new TimeOnly(18, 0), request.Schedule.Time);
+        Assert.Equal(new DateOnly(2026, 11, 27), request.Schedule.Date);
+        Assert.Equal(new DateTimeOffset(2026, 11, 27, 18, 0, 0, TimeSpan.Zero), request.NextRunAt);
     }
 
     [Fact]
-    public static async Task SendAsync_ModelListsScheduledTasks_ExpectNoConfirmation()
+    public static async Task SendAsync_ModelListsScheduledRequests_ExpectNoConfirmation()
     {
-        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(),
-            ToolCall("Schedule-list-scheduled-tasks", "{}"), Text("There are no scheduled tasks."));
+        var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledRequestStore(),
+            ToolCall("Schedule-list-scheduled-requests", "{}"), Text("There are no scheduled requests."));
 
-        var reply = await context.Service.SendAsync(new(User, "List my scheduled tasks", "en"), TestContext.Current.CancellationToken);
+        var reply = await context.Service.SendAsync(new(User, "List my scheduled requests", "en"), TestContext.Current.CancellationToken);
 
         Assert.Null(reply.Action);
-        Assert.Equal("There are no scheduled tasks.", reply.Text);
+        Assert.Equal("There are no scheduled requests.", reply.Text);
     }
 
     private static string ReadSystemPrompt(string requestBody)
@@ -958,7 +958,7 @@ public static class AgentActionFlowTest
         }
 
         internal FlowContext(
-            InMemoryAgentEntityStore entityStore, InMemoryAgentScheduledTaskStore? scheduledTasks, params string[] modelResponses)
+            InMemoryAgentEntityStore entityStore, InMemoryAgentScheduledRequestStore? scheduledRequests, params string[] modelResponses)
         {
             EntityStore = entityStore;
             var responses = new Queue<string>(modelResponses);
@@ -994,7 +994,7 @@ public static class AgentActionFlowTest
                 History,
                 Actions,
                 new AgentEntityCache(EntityStore),
-                new("system prompt\n[[Schedule:start]]\n## Задачи по расписанию\n[[Schedule:end]]\n", TimeZoneInfo.Utc, Time),
+                new("system prompt\n[[Schedule:start]]\n## Запросы по расписанию\n[[Schedule:end]]\n", TimeZoneInfo.Utc, Time),
                 new(
                     new(TimeZoneInfo.Utc, MaxTextLength: 2000, MaxHistoryMessageCount: 20),
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Timesheet.search-projects", "Timesheet.update-profile", "Timesheet.get-timesheets", "Timesheet.get-projects" },
@@ -1005,7 +1005,7 @@ public static class AgentActionFlowTest
                 Time,
                 NullLogger.Instance,
                 Rules,
-                scheduledTasks);
+                scheduledRequests);
         }
 
         internal InMemoryAgentUserRuleStore Rules { get; } = new();

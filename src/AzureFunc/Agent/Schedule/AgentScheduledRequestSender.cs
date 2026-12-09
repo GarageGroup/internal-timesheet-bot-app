@@ -5,12 +5,12 @@ using Microsoft.Extensions.Logging;
 
 namespace GarageGroup.Internal.Timesheet;
 
-internal interface IAgentScheduledTaskSender
+internal interface IAgentScheduledRequestSender
 {
     ValueTask SendAsync(long telegramChatId, AgentRichHtml.Result message, CancellationToken cancellationToken);
 }
 
-internal sealed class AgentScheduledTaskSender(IBotApi botApi, ILogger<AgentScheduledTaskSender> logger) : IAgentScheduledTaskSender
+internal sealed class AgentScheduledRequestSender(IBotApi botApi, ILogger<AgentScheduledRequestSender> logger) : IAgentScheduledRequestSender
 {
     public async ValueTask SendAsync(long telegramChatId, AgentRichHtml.Result message, CancellationToken cancellationToken)
     {

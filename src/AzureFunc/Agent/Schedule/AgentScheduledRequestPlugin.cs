@@ -10,25 +10,25 @@ using Microsoft.SemanticKernel;
 
 namespace GarageGroup.Internal.Timesheet;
 
-// OnceDate is the date a once task gets when the model has passed none. It is set when a confirmed task is created,
-// so the task gets the date the user has seen on the card, not the date of the confirmation
-internal sealed class AgentScheduledTaskPlugin(
-    IAgentScheduledTaskStore store, long userId, long chatId, string locale, TimeZoneInfo timeZone, TimeProvider timeProvider,
+// OnceDate is the date a once request gets when the model has passed none. It is set when a confirmed request is created,
+// so the request gets the date the user has seen on the card, not the date of the confirmation
+internal sealed class AgentScheduledRequestPlugin(
+    IAgentScheduledRequestStore store, long userId, long chatId, string locale, TimeZoneInfo timeZone, TimeProvider timeProvider,
     DateOnly? onceDate = null)
 {
     internal const string PluginName = "Schedule";
 
-    internal const string ListFunctionName = "list-scheduled-tasks";
+    internal const string ListFunctionName = "list-scheduled-requests";
 
-    internal const string CreateFunctionName = "create-scheduled-task";
+    internal const string CreateFunctionName = "create-scheduled-request";
 
-    internal const string DeleteFunctionName = "delete-scheduled-task";
+    internal const string DeleteFunctionName = "delete-scheduled-request";
 
-    internal const string ResumeFunctionName = "resume-scheduled-task";
+    internal const string ResumeFunctionName = "resume-scheduled-request";
 
-    internal const string UpdateFunctionName = "update-scheduled-task";
+    internal const string UpdateFunctionName = "update-scheduled-request";
 
-    // The value of endDate that removes the last run date of a repeating task
+    // The value of endDate that removes the last run date of a repeating request
     internal const string NoEndDate = "none";
 
     internal KernelPlugin CreatePlugin()
@@ -43,42 +43,42 @@ internal sealed class AgentScheduledTaskPlugin(
         =>
         timeProvider.GetUtcNow();
 
-    internal AgentScheduledTaskPlugin WithTimeZone(TimeZoneInfo zone)
+    internal AgentScheduledRequestPlugin WithTimeZone(TimeZoneInfo zone)
         =>
         new(store, userId, chatId, locale, zone, timeProvider, onceDate);
 
-    internal AgentScheduledTaskPlugin WithOnceDate(DateOnly date)
+    internal AgentScheduledRequestPlugin WithOnceDate(DateOnly date)
         =>
         new(store, userId, chatId, locale, timeZone, timeProvider, date);
 
     [KernelFunction(ListFunctionName)]
-    [Description("Lists the user's scheduled tasks. Use the identifiers internally to manage tasks.")]
+    [Description("Lists the user's scheduled requests. Use the identifiers internally to manage requests.")]
     public async Task<string> ListAsync(CancellationToken cancellationToken)
     {
-        var tasks = await store.GetAsync(userId, cancellationToken).ConfigureAwait(false);
-        return JsonSerializer.Serialize(tasks.Select(static task => new
+        var requests = await store.GetAsync(userId, cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.Serialize(requests.Select(static request => new
         {
-            task.Id,
-            task.Text,
+            request.Id,
+            request.Text,
             Schedule = new
             {
-                Kind = task.Schedule.Kind.ToString(),
-                task.Schedule.Time,
-                task.Schedule.TimeZoneId,
-                task.Schedule.Date,
-                DaysOfWeek = task.Schedule.DaysOfWeek.Select(static day => day.ToString()),
-                task.Schedule.DayOfMonth,
-                task.Schedule.EndDate
+                Kind = request.Schedule.Kind.ToString(),
+                request.Schedule.Time,
+                request.Schedule.TimeZoneId,
+                request.Schedule.Date,
+                DaysOfWeek = request.Schedule.DaysOfWeek.Select(static day => day.ToString()),
+                request.Schedule.DayOfMonth,
+                request.Schedule.EndDate
             },
-            NextRunAt = task.NextRunAt is { } next
-                ? TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(task.Schedule.TimeZoneId))
+            NextRunAt = request.NextRunAt is { } next
+                ? TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(request.Schedule.TimeZoneId))
                 : (DateTimeOffset?)null,
-            task.IsPaused
+            request.IsPaused
         }));
     }
 
     [KernelFunction(CreateFunctionName)]
-    [Description("Creates a scheduled task requested in the user's own message.")]
+    [Description("Creates a scheduled request that the user asks for in their own message.")]
     public async Task<string> CreateAsync(
         [Description("A complete standalone instruction for each run, at most 500 characters")] string text,
         [Description("Local time in HH:mm, on the hour or half hour")] string time,
@@ -87,7 +87,7 @@ internal sealed class AgentScheduledTaskPlugin(
         [Description("Date in yyyy-MM-dd for Once. Today if omitted")] string? date = null,
         [Description("English day names for Weekly")] string[]? daysOfWeek = null,
         [Description("Day 1 through 31 for Monthly")] int? dayOfMonth = null,
-        [Description("Last local date in yyyy-MM-dd for repeating tasks")] string? endDate = null,
+        [Description("Last local date in yyyy-MM-dd for repeating requests")] string? endDate = null,
         [Description("IANA time zone identifier, for example Europe/Berlin")] string? timeZone = null)
     {
         text = NormalizeText(text);
@@ -95,20 +95,20 @@ internal sealed class AgentScheduledTaskPlugin(
         var now = timeProvider.GetUtcNow();
         var next = GetFirstRun(schedule, now);
 
-        await store.AddAsync(new(AgentScheduledTask.CreateId(), userId, chatId, text, schedule, now)
+        await store.AddAsync(new(AgentScheduledRequest.CreateId(), userId, chatId, text, schedule, now)
         {
             Locale = locale,
             NextRunAt = next
         }, cancellationToken).ConfigureAwait(false);
 
         var local = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZoneId));
-        return FormattableString.Invariant($"The task was created. Its first run is at {local:yyyy-MM-dd HH:mm zzz} ({schedule.TimeZoneId}).");
+        return FormattableString.Invariant($"The request was created. Its first run is at {local:yyyy-MM-dd HH:mm zzz} ({schedule.TimeZoneId}).");
     }
 
     [KernelFunction(UpdateFunctionName)]
-    [Description("Changes a scheduled task by its identifier from the list. Pass only what changes.")]
+    [Description("Changes a scheduled request by its identifier from the list. Pass only what changes.")]
     public async Task<string> UpdateAsync(
-        string taskId,
+        string requestId,
         CancellationToken cancellationToken,
         [Description("A complete standalone instruction for each run, at most 500 characters")] string? text = null,
         [Description("Once, Daily, Weekly or Monthly")] string? kind = null,
@@ -116,51 +116,51 @@ internal sealed class AgentScheduledTaskPlugin(
         [Description("Date in yyyy-MM-dd for Once")] string? date = null,
         [Description("English day names for Weekly")] string[]? daysOfWeek = null,
         [Description("Day 1 through 31 for Monthly")] int? dayOfMonth = null,
-        [Description("Last local date in yyyy-MM-dd for repeating tasks; none removes it")] string? endDate = null,
+        [Description("Last local date in yyyy-MM-dd for repeating requests; none removes it")] string? endDate = null,
         [Description("IANA time zone identifier, for example Europe/Berlin")] string? timeZone = null)
     {
-        var (task, updated) = await PrepareUpdateAsync(
-            taskId, text, kind, time, date, daysOfWeek, dayOfMonth, endDate, timeZone, cancellationToken).ConfigureAwait(false);
+        var (request, updated) = await PrepareUpdateAsync(
+            requestId, text, kind, time, date, daysOfWeek, dayOfMonth, endDate, timeZone, cancellationToken).ConfigureAwait(false);
 
         if (await store.UpdateAsync(updated, cancellationToken).ConfigureAwait(false) is false)
         {
             throw new InvalidOperationException(
-                "The scheduled task has been changed or deleted in the meantime. Nothing has been changed. List the tasks again.");
+                "The scheduled request has been changed or deleted in the meantime. Nothing has been changed. List the requests again.");
         }
 
         if (updated.NextRunAt is not { } next)
         {
-            return "The task was changed. It is paused, so it has no next run.";
+            return "The request was changed. It is paused, so it has no next run.";
         }
 
         var local = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(updated.Schedule.TimeZoneId));
         return FormattableString.Invariant(
-            $"The task was changed. Its next run is at {local:yyyy-MM-dd HH:mm zzz} ({updated.Schedule.TimeZoneId}).");
+            $"The request was changed. Its next run is at {local:yyyy-MM-dd HH:mm zzz} ({updated.Schedule.TimeZoneId}).");
     }
 
     [KernelFunction(DeleteFunctionName)]
-    [Description("Deletes a scheduled task by its identifier from the list.")]
-    public async Task<string> DeleteAsync(string taskId, CancellationToken cancellationToken)
+    [Description("Deletes a scheduled request by its identifier from the list.")]
+    public async Task<string> DeleteAsync(string requestId, CancellationToken cancellationToken)
         =>
-        await store.DeleteAsync(userId, taskId, cancellationToken).ConfigureAwait(false)
-            ? "The scheduled task was deleted."
-            : throw TaskNotFound();
+        await store.DeleteAsync(userId, requestId, cancellationToken).ConfigureAwait(false)
+            ? "The scheduled request was deleted."
+            : throw RequestNotFound();
 
     [KernelFunction(ResumeFunctionName)]
-    [Description("Resumes a scheduled task by its identifier from the list.")]
-    public async Task<string> ResumeAsync(string taskId, CancellationToken cancellationToken)
+    [Description("Resumes a scheduled request by its identifier from the list.")]
+    public async Task<string> ResumeAsync(string requestId, CancellationToken cancellationToken)
     {
-        var task = await FindTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
-        var next = AgentScheduleCalculator.GetNextRun(task.Schedule, timeProvider.GetUtcNow());
+        var request = await FindRequestAsync(requestId, cancellationToken).ConfigureAwait(false);
+        var next = AgentScheduleCalculator.GetNextRun(request.Schedule, timeProvider.GetUtcNow());
         if (next is null)
         {
-            _ = await DeleteAsync(taskId, cancellationToken).ConfigureAwait(false);
-            return "The scheduled task had no future runs and was deleted.";
+            _ = await DeleteAsync(requestId, cancellationToken).ConfigureAwait(false);
+            return "The scheduled request had no future runs and was deleted.";
         }
 
-        return await store.SetPausedAsync(userId, taskId, false, next, cancellationToken).ConfigureAwait(false)
-            ? "The scheduled task was resumed."
-            : throw TaskNotFound();
+        return await store.SetPausedAsync(userId, requestId, false, next, cancellationToken).ConfigureAwait(false)
+            ? "The scheduled request was resumed."
+            : throw RequestNotFound();
     }
 
     internal async ValueTask<AgentActionArgument[]> GetPreviewAsync(
@@ -173,7 +173,7 @@ internal sealed class AgentScheduledTaskPlugin(
         if (function is UpdateFunctionName)
         {
             var (old, updated) = await PrepareUpdateAsync(
-                Read("taskId"), Read("text"), Read("kind"), Read("time"), Read("date"),
+                Read("requestId"), Read("text"), Read("kind"), Read("time"), Read("date"),
                 arguments.TryGetValue("daysOfWeek", out var newDays) && newDays.ValueKind is not JsonValueKind.Null
                     ? newDays.Deserialize<string[]>()
                     : null,
@@ -182,8 +182,8 @@ internal sealed class AgentScheduledTaskPlugin(
                     : null,
                 Read("endDate"), Read("timeZone"), cancellationToken).ConfigureAwait(false);
 
-            // The card shows the task as it is and, where a value changes, the old value struck out with the new one
-            return [new("taskId", old.Id) { Details = GetPreview(old.Text, old.Schedule) }, .. GetPreview(updated.Text, updated.Schedule)];
+            // The card shows the request as it is and, where a value changes, the old value struck out with the new one
+            return [new("requestId", old.Id) { Details = GetPreview(old.Text, old.Schedule) }, .. GetPreview(updated.Text, updated.Schedule)];
         }
 
         string text;
@@ -200,14 +200,14 @@ internal sealed class AgentScheduledTaskPlugin(
                     : null,
                 Read("endDate"), Read("timeZone"));
 
-            // A task that can never run is refused before the card is shown, not after the user has confirmed it
+            // A request that can never run is refused before the card is shown, not after the user has confirmed it
             _ = GetFirstRun(schedule, timeProvider.GetUtcNow());
         }
         else
         {
-            var task = await FindTaskAsync(Read("taskId"), cancellationToken).ConfigureAwait(false);
-            text = task.Text;
-            schedule = task.Schedule;
+            var request = await FindRequestAsync(Read("requestId"), cancellationToken).ConfigureAwait(false);
+            text = request.Text;
+            schedule = request.Schedule;
         }
 
         return GetPreview(text, schedule);
@@ -217,7 +217,7 @@ internal sealed class AgentScheduledTaskPlugin(
     {
         var preview = new List<AgentActionArgument>
         {
-            new("taskText", text),
+            new("requestText", text),
             new("scheduleKind", schedule.Kind.ToString().ToLowerInvariant()),
             new("scheduleTime", schedule.Time.ToString("HH:mm", CultureInfo.InvariantCulture)),
             new(ZonePreviewName, schedule.TimeZoneId)
@@ -246,13 +246,13 @@ internal sealed class AgentScheduledTaskPlugin(
     }
 
     // What is not passed stays as it is. Another kind of the schedule drops the date, the days of the week and the day
-    // of the month of the old kind; the last run date stays while the task is still a repeating one
-    private async ValueTask<(AgentScheduledTask Task, AgentScheduledTask Updated)> PrepareUpdateAsync(
-        string? taskId, string? text, string? kind, string? time, string? date, string[]? days, int? day, string? endDate,
+    // of the month of the old kind; the last run date stays while the request is still a repeating one
+    private async ValueTask<(AgentScheduledRequest Task, AgentScheduledRequest Updated)> PrepareUpdateAsync(
+        string? requestId, string? text, string? kind, string? time, string? date, string[]? days, int? day, string? endDate,
         string? zoneId, CancellationToken cancellationToken)
     {
-        var task = await FindTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
-        var old = task.Schedule;
+        var request = await FindRequestAsync(requestId, cancellationToken).ConfigureAwait(false);
+        var old = request.Schedule;
 
         var newKind = kind is null ? old.Kind : ParseKind(kind);
         var isKindKept = newKind == old.Kind;
@@ -275,25 +275,25 @@ internal sealed class AgentScheduledTaskPlugin(
                 : ParseDate(endDate, "EndDate") ?? (isRepeating ? old.EndDate : null)
         });
 
-        var newText = text is null ? task.Text : NormalizeText(text);
-        if (string.Equals(newText, task.Text, StringComparison.Ordinal) && GetPreview(newText, schedule).SequenceEqual(GetPreview(task.Text, old)))
+        var newText = text is null ? request.Text : NormalizeText(text);
+        if (string.Equals(newText, request.Text, StringComparison.Ordinal) && GetPreview(newText, schedule).SequenceEqual(GetPreview(request.Text, old)))
         {
-            throw new InvalidOperationException("The task already has these values. Nothing has been changed.");
+            throw new InvalidOperationException("The request already has these values. Nothing has been changed.");
         }
 
-        // A paused task has no next run until it is resumed, but its new schedule must still have one
+        // A paused request has no next run until it is resumed, but its new schedule must still have one
         var next = GetFirstRun(schedule, timeProvider.GetUtcNow());
-        return (task, task with { Text = newText, Schedule = schedule, NextRunAt = task.IsPaused ? null : next });
+        return (request, request with { Text = newText, Schedule = schedule, NextRunAt = request.IsPaused ? null : next });
     }
 
     private AgentSchedule ParseSchedule(string? kind, string? time, string? date, string[]? days, int? day, string? endDate, string? zoneId)
     {
-        // A task is a single run unless the user has asked to repeat it
+        // A request is a single run unless the user has asked to repeat it
         var parsedKind = kind is null ? AgentScheduleKind.Once : ParseKind(kind);
         var parsedTime = ParseTime(time);
         var zone = zoneId is null ? timeZone : ParseZone(zoneId);
 
-        // A once task without a date runs today in the time zone of the task
+        // A once request without a date runs today in the time zone of the request
         var parsedDate = ParseDate(date, "Date");
         if (parsedKind is AgentScheduleKind.Once && parsedDate is null)
         {
@@ -335,7 +335,7 @@ internal sealed class AgentScheduledTaskPlugin(
             ? zone
             : throw new InvalidOperationException("TimeZone must be a recognized IANA time zone identifier, for example Europe/Berlin.");
 
-    // The model gets the local time of the task, so it can tell the user why the task is not created
+    // The model gets the local time of the request, so it can tell the user why the request is not created
     private static DateTimeOffset GetFirstRun(AgentSchedule schedule, DateTimeOffset now)
     {
         if (AgentScheduleCalculator.GetNextRun(schedule, now) is { } next)
@@ -348,22 +348,22 @@ internal sealed class AgentScheduledTaskPlugin(
             $"The schedule has no future run: its date and time have already passed. It is {local:yyyy-MM-dd HH:mm} now in {schedule.TimeZoneId}. Nothing has been created. Tell the user and ask for another time or date."));
     }
 
-    private async ValueTask<AgentScheduledTask> FindTaskAsync(string? taskId, CancellationToken cancellationToken)
+    private async ValueTask<AgentScheduledRequest> FindRequestAsync(string? requestId, CancellationToken cancellationToken)
     {
-        var tasks = await store.GetAsync(userId, cancellationToken).ConfigureAwait(false);
-        return tasks.FirstOrDefault(task => task.Id == taskId) ?? throw TaskNotFound();
+        var requests = await store.GetAsync(userId, cancellationToken).ConfigureAwait(false);
+        return requests.FirstOrDefault(request => request.Id == requestId) ?? throw RequestNotFound();
     }
 
-    private static InvalidOperationException TaskNotFound()
+    private static InvalidOperationException RequestNotFound()
         =>
-        new("The user has no scheduled task with this identifier.");
+        new("The user has no scheduled request with this identifier.");
 
     private static string NormalizeText(string? text)
         =>
         AgentUserRulePlugin.Normalize(text) switch
         {
-            { Length: 0 } => throw new InvalidOperationException("The task text is empty."),
-            { Length: > 500 } => throw new InvalidOperationException("The task text is longer than 500 characters."),
+            { Length: 0 } => throw new InvalidOperationException("The request text is empty."),
+            { Length: > 500 } => throw new InvalidOperationException("The request text is longer than 500 characters."),
             var normalized => normalized
         };
 

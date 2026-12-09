@@ -10,8 +10,8 @@ using Microsoft.Extensions.Logging;
 
 namespace GarageGroup.Internal.Timesheet;
 
-internal sealed class TableAgentScheduledTaskStore(
-    TableClient tableClient, ILogger<TableAgentScheduledTaskStore>? logger = null) : IAgentScheduledTaskStore
+internal sealed class TableAgentScheduledRequestStore(
+    TableClient tableClient, ILogger<TableAgentScheduledRequestStore>? logger = null) : IAgentScheduledRequestStore
 {
     private const string CreateGuardRowKey = "_create";
 
@@ -19,41 +19,41 @@ internal sealed class TableAgentScheduledTaskStore(
 
     private volatile bool tableCreated;
 
-    public async ValueTask<IReadOnlyList<AgentScheduledTask>> GetAsync(long telegramUserId, CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<AgentScheduledRequest>> GetAsync(long telegramUserId, CancellationToken cancellationToken)
     {
         var partition = GetPartitionKey(telegramUserId);
         var filter = TableClient.CreateQueryFilter($"PartitionKey eq {partition} and RowKey ne {CreateGuardRowKey}");
-        var tasks = await ReadAsync(filter, cancellationToken).ConfigureAwait(false);
-        return [.. tasks.OrderBy(static task => task.CreatedAt).ThenBy(static task => task.Id, StringComparer.Ordinal)];
+        var requests = await ReadAsync(filter, cancellationToken).ConfigureAwait(false);
+        return [.. requests.OrderBy(static request => request.CreatedAt).ThenBy(static request => request.Id, StringComparer.Ordinal)];
     }
 
-    public async ValueTask AddAsync(AgentScheduledTask task, CancellationToken cancellationToken)
+    public async ValueTask AddAsync(AgentScheduledRequest request, CancellationToken cancellationToken)
     {
-        if (AgentScheduledTask.IsValidId(task.Id) is false)
+        if (AgentScheduledRequest.IsValidId(request.Id) is false)
         {
-            throw new ArgumentException("The task ID must contain 1 to 64 ASCII letters or digits.", nameof(task));
+            throw new ArgumentException("The request ID must contain 1 to 64 ASCII letters or digits.", nameof(request));
         }
 
-        if (AgentScheduleValidator.GetError(task.Schedule) is { } error)
+        if (AgentScheduleValidator.GetError(request.Schedule) is { } error)
         {
-            throw new ArgumentException(error, nameof(task));
+            throw new ArgumentException(error, nameof(request));
         }
 
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
-        var entity = ToEntity(task);
+        var entity = ToEntity(request);
         while (true)
         {
-            // Read the guard before counting. A concurrent insert changes its ETag in the same transaction as the new task.
+            // Read the guard before counting. A concurrent insert changes its ETag in the same transaction as the new request.
             var existing = await tableClient.GetEntityIfExistsAsync<TableEntity>(
                 entity.PartitionKey, CreateGuardRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            var tasks = await GetAsync(task.TelegramUserId, cancellationToken).ConfigureAwait(false);
-            if (tasks.Count >= IAgentScheduledTaskStore.MaxTaskCount)
+            var requests = await GetAsync(request.TelegramUserId, cancellationToken).ConfigureAwait(false);
+            if (requests.Count >= IAgentScheduledRequestStore.MaxRequestCount)
             {
-                throw new InvalidOperationException(IAgentScheduledTaskStore.TaskLimitError);
+                throw new InvalidOperationException(IAgentScheduledRequestStore.RequestLimitError);
             }
 
-            var guard = new TableEntity(entity.PartitionKey, CreateGuardRowKey) { ["LastTaskId"] = task.Id };
+            var guard = new TableEntity(entity.PartitionKey, CreateGuardRowKey) { ["LastRequestId"] = request.Id };
             var guardAction = existing.HasValue && existing.Value is { } previousGuard
                 ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, guard, previousGuard.ETag)
                 : new TableTransactionAction(TableTransactionActionType.Add, guard);
@@ -71,35 +71,35 @@ internal sealed class TableAgentScheduledTaskStore(
         }
     }
 
-    public async ValueTask<bool> DeleteAsync(long telegramUserId, string taskId, CancellationToken cancellationToken)
+    public async ValueTask<bool> DeleteAsync(long telegramUserId, string requestId, CancellationToken cancellationToken)
     {
-        if (AgentScheduledTask.IsValidId(taskId) is false)
+        if (AgentScheduledRequest.IsValidId(requestId) is false)
         {
             return false;
         }
 
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
-        return await DeleteAsync(GetPartitionKey(telegramUserId), taskId, ETag.All, cancellationToken).ConfigureAwait(false);
+        return await DeleteAsync(GetPartitionKey(telegramUserId), requestId, ETag.All, cancellationToken).ConfigureAwait(false);
     }
 
-    public async ValueTask<bool> UpdateAsync(AgentScheduledTask task, CancellationToken cancellationToken)
+    public async ValueTask<bool> UpdateAsync(AgentScheduledRequest request, CancellationToken cancellationToken)
     {
-        if (AgentScheduledTask.IsValidId(task.Id) is false || string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
+        if (AgentScheduledRequest.IsValidId(request.Id) is false || string.IsNullOrWhiteSpace(request.Version) || request.Version == ETag.All.ToString())
         {
             return false;
         }
 
-        if (AgentScheduleValidator.GetError(task.Schedule) is { } error)
+        if (AgentScheduleValidator.GetError(request.Schedule) is { } error)
         {
-            throw new ArgumentException(error, nameof(task));
+            throw new ArgumentException(error, nameof(request));
         }
 
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Replace removes the properties the new schedule does not have, such as the date of a once task
+            // Replace removes the properties the new schedule does not have, such as the date of a once request
             _ = await tableClient.UpdateEntityAsync(
-                ToEntity(task), new ETag(task.Version), TableUpdateMode.Replace, cancellationToken).ConfigureAwait(false);
+                ToEntity(request), new ETag(request.Version), TableUpdateMode.Replace, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (RequestFailedException exception) when (exception.Status is 404 or 412)
@@ -109,9 +109,9 @@ internal sealed class TableAgentScheduledTaskStore(
     }
 
     public async ValueTask<bool> SetPausedAsync(
-        long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
+        long telegramUserId, string requestId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
-        if (AgentScheduledTask.IsValidId(taskId) is false)
+        if (AgentScheduledRequest.IsValidId(requestId) is false)
         {
             return false;
         }
@@ -124,7 +124,7 @@ internal sealed class TableAgentScheduledTaskStore(
             try
             {
                 var response = await tableClient.GetEntityAsync<TableEntity>(
-                    partitionKey, taskId, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    partitionKey, requestId, cancellationToken: cancellationToken).ConfigureAwait(false);
 
                 var entity = response.Value;
                 entity["IsPaused"] = isPaused;
@@ -146,7 +146,7 @@ internal sealed class TableAgentScheduledTaskStore(
         }
     }
 
-    public async ValueTask<IReadOnlyList<AgentScheduledTask>> GetDueAsync(
+    public async ValueTask<IReadOnlyList<AgentScheduledRequest>> GetDueAsync(
         DateTimeOffset now, int maxCount, CancellationToken cancellationToken)
     {
         if (maxCount <= 0)
@@ -155,32 +155,32 @@ internal sealed class TableAgentScheduledTaskStore(
         }
 
         var filter = TableClient.CreateQueryFilter($"IsPaused eq {false} and NextRunAt le {now.ToUniversalTime()}");
-        var tasks = await ReadAsync(filter, cancellationToken).ConfigureAwait(false);
-        return [.. tasks.Where(task => task.IsPaused is false && task.NextRunAt <= now)
-            .OrderBy(static task => task.NextRunAt)
-            .ThenBy(static task => task.TelegramUserId)
-            .ThenBy(static task => task.Id, StringComparer.Ordinal)
+        var requests = await ReadAsync(filter, cancellationToken).ConfigureAwait(false);
+        return [.. requests.Where(request => request.IsPaused is false && request.NextRunAt <= now)
+            .OrderBy(static request => request.NextRunAt)
+            .ThenBy(static request => request.TelegramUserId)
+            .ThenBy(static request => request.Id, StringComparer.Ordinal)
             .Take(maxCount)];
     }
 
     public async ValueTask<bool> TryClaimAsync(
-        AgentScheduledTask task, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
+        AgentScheduledRequest request, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {
-        if (AgentScheduledTask.IsValidId(task.Id) is false || string.IsNullOrWhiteSpace(task.Version) || task.Version == ETag.All.ToString())
+        if (AgentScheduledRequest.IsValidId(request.Id) is false || string.IsNullOrWhiteSpace(request.Version) || request.Version == ETag.All.ToString())
         {
             return false;
         }
 
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
-        var partitionKey = GetPartitionKey(task.TelegramUserId);
-        var version = new ETag(task.Version);
+        var partitionKey = GetPartitionKey(request.TelegramUserId);
+        var version = new ETag(request.Version);
 
         if (nextRunAt is null)
         {
-            return await DeleteAsync(partitionKey, task.Id, version, cancellationToken).ConfigureAwait(false);
+            return await DeleteAsync(partitionKey, request.Id, version, cancellationToken).ConfigureAwait(false);
         }
 
-        var entity = new TableEntity(partitionKey, task.Id);
+        var entity = new TableEntity(partitionKey, request.Id);
         SetNextRunAt(entity, nextRunAt);
         try
         {
@@ -195,12 +195,12 @@ internal sealed class TableAgentScheduledTaskStore(
     }
 
     private async ValueTask<bool> DeleteAsync(
-        string partitionKey, string taskId, ETag version, CancellationToken cancellationToken)
+        string partitionKey, string requestId, ETag version, CancellationToken cancellationToken)
     {
         try
         {
             var response = await tableClient.DeleteEntityAsync(
-                partitionKey, taskId, version, cancellationToken).ConfigureAwait(false);
+                partitionKey, requestId, version, cancellationToken).ConfigureAwait(false);
             return response.Status is not 404;
         }
         catch (RequestFailedException exception) when (exception.Status is 404 or 412)
@@ -209,39 +209,39 @@ internal sealed class TableAgentScheduledTaskStore(
         }
     }
 
-    private async ValueTask<List<AgentScheduledTask>> ReadAsync(string filter, CancellationToken cancellationToken)
+    private async ValueTask<List<AgentScheduledRequest>> ReadAsync(string filter, CancellationToken cancellationToken)
     {
         await EnsureTableAsync(cancellationToken).ConfigureAwait(false);
 
-        var tasks = new List<AgentScheduledTask>();
+        var requests = new List<AgentScheduledRequest>();
         await foreach (var entity in tableClient.QueryAsync<TableEntity>(
             filter: filter, cancellationToken: cancellationToken).ConfigureAwait(false))
         {
             try
             {
-                tasks.Add(FromEntity(entity));
+                requests.Add(FromEntity(entity));
             }
             catch (Exception exception) when (exception is FormatException or ArgumentException or InvalidOperationException or InvalidCastException or OverflowException)
             {
                 logger?.LogWarning(
-                    exception, "Skipping invalid scheduled task row with partition key {PartitionKey} and row key {RowKey}",
+                    exception, "Skipping invalid scheduled request row with partition key {PartitionKey} and row key {RowKey}",
                     entity.PartitionKey, entity.RowKey);
             }
         }
 
-        return tasks;
+        return requests;
     }
 
-    internal static TableEntity ToEntity(AgentScheduledTask task)
+    internal static TableEntity ToEntity(AgentScheduledRequest request)
     {
-        var schedule = task.Schedule;
-        var entity = new TableEntity(GetPartitionKey(task.TelegramUserId), task.Id)
+        var schedule = request.Schedule;
+        var entity = new TableEntity(GetPartitionKey(request.TelegramUserId), request.Id)
         {
-            ["TelegramChatId"] = task.TelegramChatId,
-            ["Text"] = task.Text,
-            ["CreatedAt"] = task.CreatedAt.ToUniversalTime(),
-            ["Locale"] = task.Locale,
-            ["IsPaused"] = task.IsPaused,
+            ["TelegramChatId"] = request.TelegramChatId,
+            ["Text"] = request.Text,
+            ["CreatedAt"] = request.CreatedAt.ToUniversalTime(),
+            ["Locale"] = request.Locale,
+            ["IsPaused"] = request.IsPaused,
             ["Kind"] = schedule.Kind.ToString(),
             ["Time"] = schedule.Time.ToString("HH:mm", CultureInfo.InvariantCulture),
             ["TimeZoneId"] = schedule.TimeZoneId,
@@ -263,11 +263,11 @@ internal sealed class TableAgentScheduledTaskStore(
             entity["DayOfMonth"] = dayOfMonth;
         }
 
-        SetNextRunAt(entity, task.NextRunAt);
+        SetNextRunAt(entity, request.NextRunAt);
         return entity;
     }
 
-    internal static AgentScheduledTask FromEntity(TableEntity entity)
+    internal static AgentScheduledRequest FromEntity(TableEntity entity)
     {
         var days = GetRequiredString(entity, "DaysOfWeek");
         var schedule = new AgentSchedule(
@@ -281,10 +281,10 @@ internal sealed class TableAgentScheduledTaskStore(
             DaysOfWeek = days.Length is 0 ? [] : Array.ConvertAll(days.Split(','), Enum.Parse<DayOfWeek>)
         };
 
-        if (AgentScheduleValidator.GetError(schedule) is not null || AgentScheduledTask.IsValidId(entity.RowKey) is false ||
+        if (AgentScheduleValidator.GetError(schedule) is not null || AgentScheduledRequest.IsValidId(entity.RowKey) is false ||
             string.IsNullOrWhiteSpace(entity.ETag.ToString()) || entity.ETag == ETag.All)
         {
-            throw new FormatException("Invalid scheduled task row.");
+            throw new FormatException("Invalid scheduled request row.");
         }
 
         return new(

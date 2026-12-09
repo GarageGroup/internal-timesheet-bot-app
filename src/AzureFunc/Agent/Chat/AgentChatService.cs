@@ -32,7 +32,7 @@ internal sealed class AgentChatService(
     TimeProvider timeProvider,
     ILogger logger,
     IAgentUserRuleStore? userRuleStore = null,
-    IAgentScheduledTaskStore? scheduledTaskStore = null)
+    IAgentScheduledRequestStore? scheduledRequestStore = null)
     : IAgentChatService
 {
     private const int MaxToolResultLength = 4000;
@@ -151,10 +151,10 @@ internal sealed class AgentChatService(
         return new(AgentActionStatus.Cancelled, action);
     }
 
-    private async ValueTask<AgentScheduledTaskPlugin?> CreateSchedulePluginAsync(
+    private async ValueTask<AgentScheduledRequestPlugin?> CreateSchedulePluginAsync(
         AgentUserContext user, string locale, CancellationToken cancellationToken)
     {
-        if (scheduledTaskStore is null)
+        if (scheduledRequestStore is null)
         {
             return null;
         }
@@ -164,11 +164,11 @@ internal sealed class AgentChatService(
             ? found
             : option.Message.TimeZone;
 
-        return new(scheduledTaskStore, user.TelegramUserId, user.TelegramChatId, locale, zone, timeProvider);
+        return new(scheduledRequestStore, user.TelegramUserId, user.TelegramChatId, locale, zone, timeProvider);
     }
 
     private async ValueTask<AgentToolSet> LoadToolsAsync(
-        AgentUserContext user, AgentScheduledTaskPlugin? schedule, CancellationToken cancellationToken, bool isScheduledRun = false)
+        AgentUserContext user, AgentScheduledRequestPlugin? schedule, CancellationToken cancellationToken, bool isScheduledRun = false)
     {
         var toolSet = await toolLoader.LoadAsync(user, cancellationToken).ConfigureAwait(false);
 
@@ -184,7 +184,7 @@ internal sealed class AgentChatService(
     private async ValueTask<string> BuildPromptAsync(AgentUserContext user, string locale, CancellationToken cancellationToken, bool isScheduledRun)
     {
         var template = await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false);
-        var prompt = AgentSchedulePrompt.Apply(template, isScheduledRun is false && scheduledTaskStore is not null, logger);
+        var prompt = AgentSchedulePrompt.Apply(template, isScheduledRun is false && scheduledRequestStore is not null, logger);
         if (userRuleStore is null)
         {
             return prompt;
@@ -215,7 +215,7 @@ internal sealed class AgentChatService(
         AgentToolSet toolSet,
         string text,
         string locale,
-        AgentScheduledTaskPlugin? schedule,
+        AgentScheduledRequestPlugin? schedule,
         CancellationToken cancellationToken,
         AgentChatImage? image = null,
         bool isScheduledRun = false)
@@ -380,12 +380,12 @@ internal sealed class AgentChatService(
         return plugins
             .SelectMany(static plugin => plugin.Select(function => (plugin.Name, function.Name)))
             .Where(function => AgentToolInvocationFilter.RequiresConfirmation(
-                option.NoConfirmationFunctions, function.Item1, function.Item2, scheduledTaskStore is not null))
+                option.NoConfirmationFunctions, function.Item1, function.Item2, scheduledRequestStore is not null))
             .Any(function => reply.Contains(function.Item2, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<CallResult> InvokeCallAsync(
-        AgentToolSet toolSet, AgentUserContext user, AgentActionCall call, AgentScheduledTaskPlugin? schedule,
+        AgentToolSet toolSet, AgentUserContext user, AgentActionCall call, AgentScheduledRequestPlugin? schedule,
         CancellationToken cancellationToken)
     {
         var function = toolSet.Plugins
@@ -399,13 +399,13 @@ internal sealed class AgentChatService(
 
         try
         {
-            if (schedule is not null && call.ToolName is AgentScheduledTaskPlugin.PluginName &&
-                call.FunctionName is AgentScheduledTaskPlugin.CreateFunctionName &&
-                call.Arguments.FirstOrDefault(static argument => argument.Name is AgentScheduledTaskPlugin.ZonePreviewName) is { } zone)
+            if (schedule is not null && call.ToolName is AgentScheduledRequestPlugin.PluginName &&
+                call.FunctionName is AgentScheduledRequestPlugin.CreateFunctionName &&
+                call.Arguments.FirstOrDefault(static argument => argument.Name is AgentScheduledRequestPlugin.ZonePreviewName) is { } zone)
             {
-                // The task is created with the time zone and the date of the card the user has confirmed
+                // The request is created with the time zone and the date of the card the user has confirmed
                 var confirmed = schedule.WithTimeZone(TimeZoneInfo.FindSystemTimeZoneById(zone.Value));
-                if (call.Arguments.FirstOrDefault(static argument => argument.Name is AgentScheduledTaskPlugin.DatePreviewName) is { } date)
+                if (call.Arguments.FirstOrDefault(static argument => argument.Name is AgentScheduledRequestPlugin.DatePreviewName) is { } date)
                 {
                     confirmed = confirmed.WithOnceDate(DateOnly.ParseExact(date.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture));
                 }
