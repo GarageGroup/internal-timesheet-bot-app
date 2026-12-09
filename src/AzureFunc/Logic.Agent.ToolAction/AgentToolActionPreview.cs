@@ -59,13 +59,16 @@ internal static partial class AgentToolActionPreview
                 var oldLabel = row.OldLabel is null ? null : "<s>" + WebUtility.HtmlEncode(row.OldLabel) + "</s>";
                 var oldValue = row.OldValue is null ? null : "<s>" + WebUtility.HtmlEncode(row.OldValue) + "</s>";
 
+                // A value that is removed, such as the date of a task that becomes a repeating one, has no new value under it
+                var isRemoved = value.Length is 0;
+
                 _ = rich
                     .Append("<tr><th align=\"left\">").Append(oldLabel is null ? string.Empty : oldLabel + "<br>").Append(label)
-                    .Append("</th><td>").Append(oldValue is null ? string.Empty : oldValue + "<br>").Append(value).Append("</td></tr>");
+                    .Append("</th><td>").Append(oldValue is null ? string.Empty : oldValue + (isRemoved ? string.Empty : "<br>")).Append(value).Append("</td></tr>");
 
                 _ = fallback
                     .Append("\n<b>").Append(oldLabel is null ? string.Empty : oldLabel + " ").Append(label).Append(":</b> ")
-                    .Append(oldValue is null ? string.Empty : oldValue + " → ").Append(value);
+                    .Append(oldValue is null ? string.Empty : oldValue + (isRemoved ? string.Empty : " → ")).Append(value);
             }
 
             _ = rich.Append("</table>");
@@ -134,7 +137,12 @@ internal static partial class AgentToolActionPreview
             var newRow = newRows.FirstOrDefault(row => string.Equals(row.Name, oldRow.Name, StringComparison.Ordinal));
             if (newRow is null)
             {
-                rows.Add(oldRow);
+                // The card of a changed scheduled task has all its new values, so a value that is not among them is removed.
+                // Any other update passes only what changes, and a value that is not passed stays
+                rows.Add(
+                    action.FunctionName is AgentScheduledTaskPlugin.UpdateFunctionName
+                        ? oldRow with { Value = string.Empty, OldValue = oldRow.Value }
+                        : oldRow);
                 continue;
             }
 

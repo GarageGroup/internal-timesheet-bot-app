@@ -31,6 +31,57 @@ public static class AgentToolActionPreviewTest
             ["LabelFrom_id"] = "type"
         });
 
+    [Fact]
+    public static void Build_ScheduledTaskUpdate_ExpectChangedAndRemovedValuesStruckOut()
+    {
+        var localizer = new DictionaryLocalizer(new()
+        {
+            ["PreviewHint"] = "Проверьте параметры.",
+            ["Title_update-scheduled-task"] = "Изменить задачу по расписанию",
+            ["Arg_taskText"] = "Задача",
+            ["Arg_scheduleKind"] = "Периодичность",
+            ["Arg_scheduleDays"] = "Дни недели",
+            ["Arg_scheduleTime"] = "Время",
+            ["Arg_scheduleZone"] = "Часовой пояс",
+            ["Arg_scheduleDate"] = "Дата",
+            ["Value_once"] = "Однократно",
+            ["Value_weekly"] = "Каждую неделю",
+            ["Value_friday"] = "пятница",
+            ["TimeZone_Asia/Jerusalem"] = "Израиль"
+        });
+        var action = CreateAction(
+            "update-scheduled-task",
+            new("taskId", "task1")
+            {
+                Details =
+                [
+                    new("taskText", "Send my agenda"), new("scheduleKind", "once"), new("scheduleTime", "18:00"),
+                    new("scheduleZone", "Asia/Jerusalem"), new("scheduleDate", "2026-12-10")
+                ]
+            },
+            new("taskText", "Send my agenda"),
+            new("scheduleKind", "weekly"),
+            new("scheduleTime", "18:30"),
+            new("scheduleZone", "Asia/Jerusalem"),
+            new("scheduleDays", "friday"));
+
+        var (rich, fallback) = AgentToolActionPreview.Build(action, localizer, "ru");
+
+        Assert.Equal(
+            "<p><b>Изменить задачу по расписанию</b></p><table compact>" +
+            "<tr><th align=\"left\">Задача</th><td>Send my agenda</td></tr>" +
+            "<tr><th align=\"left\">Периодичность</th><td><s>Однократно</s><br>Каждую неделю</td></tr>" +
+            "<tr><th align=\"left\">Время</th><td><s>18:00</s><br>18:30</td></tr>" +
+            "<tr><th align=\"left\">Часовой пояс</th><td>Израиль</td></tr>" +
+            "<tr><th align=\"left\">Дата</th><td><s>10 декабря 2026, четверг</s></td></tr>" +
+            "<tr><th align=\"left\">Дни недели</th><td>пятница</td></tr>" +
+            "</table><p>Проверьте параметры.</p>",
+            rich);
+        Assert.Contains("<b>Время:</b> <s>18:00</s> → 18:30", fallback);
+        Assert.Contains("<b>Дата:</b> <s>10 декабря 2026, четверг</s>\n", fallback);
+        Assert.DoesNotContain("task1", rich);
+    }
+
     [Theory]
     [InlineData("create-scheduled-task", "Создать задачу по расписанию")]
     [InlineData("delete-scheduled-task", "Удалить задачу по расписанию")]

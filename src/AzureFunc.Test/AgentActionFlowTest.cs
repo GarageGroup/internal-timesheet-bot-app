@@ -833,6 +833,42 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
+    public static async Task SendAsync_ModelUpdatesScheduledTask_ExpectOldValuesOnCardAndChangeOnlyAfterConfirmation()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await store.AddAsync(
+            new("task1", User.TelegramUserId, User.TelegramChatId, "Send my agenda",
+                new(AgentScheduleKind.Once, new(16, 30), "UTC") { Date = new(2026, 11, 28) }, DateTimeOffset.UnixEpoch)
+            {
+                NextRunAt = new DateTimeOffset(2026, 11, 28, 16, 30, 0, TimeSpan.Zero)
+            },
+            cancellationToken);
+
+        var context = new FlowContext(
+            new InMemoryAgentEntityStore(), store,
+            ToolCall("Schedule-update-scheduled-task", """{"taskId":"task1","time":"18:00","date":"2026-11-27"}"""), Text("Changed"));
+
+        var prepared = await context.Service.SendAsync(new(User, "Move the task to 18:00 today", "en"), cancellationToken);
+
+        var call = Assert.Single(Assert.IsType<AgentPendingAction>(prepared.Action).Calls);
+        var reference = Assert.Single(call.Arguments, static argument => argument.Details is not null);
+        Assert.Contains(new AgentActionArgument("scheduleTime", "16:30"), reference.Details!);
+        Assert.Contains(new AgentActionArgument("scheduleTime", "18:00"), call.Arguments);
+        Assert.Contains(new AgentActionArgument("scheduleDate", "2026-11-27"), call.Arguments);
+        Assert.Equal(new TimeOnly(16, 30), Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken)).Schedule.Time);
+
+        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action!.Id, "en", cancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+        var task = Assert.Single(await store.GetAsync(User.TelegramUserId, cancellationToken));
+        Assert.Equal("task1", task.Id);
+        Assert.Equal(new TimeOnly(18, 0), task.Schedule.Time);
+        Assert.Equal(new DateOnly(2026, 11, 27), task.Schedule.Date);
+        Assert.Equal(new DateTimeOffset(2026, 11, 27, 18, 0, 0, TimeSpan.Zero), task.NextRunAt);
+    }
+
+    [Fact]
     public static async Task SendAsync_ModelListsScheduledTasks_ExpectNoConfirmation()
     {
         var context = new FlowContext(new InMemoryAgentEntityStore(), new InMemoryAgentScheduledTaskStore(),

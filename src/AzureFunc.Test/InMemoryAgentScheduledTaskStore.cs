@@ -65,6 +65,32 @@ internal sealed class InMemoryAgentScheduledTaskStore : IAgentScheduledTaskStore
         }
     }
 
+    public ValueTask<bool> UpdateAsync(AgentScheduledTask task, CancellationToken cancellationToken)
+    {
+        if (AgentScheduledTask.IsValidId(task.Id) is false)
+        {
+            return new(false);
+        }
+
+        if (AgentScheduleValidator.GetError(task.Schedule) is { } error)
+        {
+            throw new ArgumentException(error, nameof(task));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var key = (task.TelegramUserId, task.Id);
+            if (tasks.TryGetValue(key, out var stored) is false || stored.Version != task.Version)
+            {
+                return new(false);
+            }
+
+            tasks[key] = WithNewVersion(stored with { Text = task.Text, Schedule = task.Schedule, NextRunAt = task.NextRunAt });
+            return new(true);
+        }
+    }
+
     public ValueTask<bool> SetPausedAsync(
         long telegramUserId, string taskId, bool isPaused, DateTimeOffset? nextRunAt, CancellationToken cancellationToken)
     {

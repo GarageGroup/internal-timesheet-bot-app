@@ -234,6 +234,156 @@ public static class AgentScheduledTaskPluginTest
     }
 
     [Fact]
+    public static async Task UpdateAsync_TimeOnly_ExpectOtherValuesKeptAndNextRunMoved()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Weekly", daysOfWeek: ["Monday"], endDate: "2026-02-28");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        var result = await plugin.UpdateAsync(task.Id, CancellationToken, time: "18:00");
+
+        var updated = Assert.Single(await store.GetAsync(123, CancellationToken));
+        Assert.Equal(task.Id, updated.Id);
+        Assert.Equal(task.Text, updated.Text);
+        Assert.Equal(task.Schedule with { Time = new(18, 0) }, updated.Schedule with { DaysOfWeek = task.Schedule.DaysOfWeek });
+        Assert.Equal([DayOfWeek.Monday], updated.Schedule.DaysOfWeek);
+        Assert.Equal(new DateTimeOffset(2026, 2, 2, 15, 0, 0, TimeSpan.Zero), updated.NextRunAt);
+        Assert.Contains("2026-02-02 18:00 +03:00 (Europe/Moscow)", result);
+    }
+
+    [Fact]
+    public static async Task UpdateAsync_TextAndTimeZone_ExpectScheduleInNewTimeZone()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        _ = await plugin.UpdateAsync(task.Id, CancellationToken, text: "  Send my\n meetings ", timeZone: "Europe/Berlin");
+
+        var updated = Assert.Single(await store.GetAsync(123, CancellationToken));
+        Assert.Equal("Send my meetings", updated.Text);
+        Assert.Equal("Europe/Berlin", updated.Schedule.TimeZoneId);
+        Assert.Equal(new DateTimeOffset(2026, 2, 1, 15, 30, 0, TimeSpan.Zero), updated.NextRunAt);
+    }
+
+    [Fact]
+    public static async Task UpdateAsync_OnceBecomesWeekly_ExpectDateDropped()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, date: "2026-02-03");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        _ = await plugin.UpdateAsync(task.Id, CancellationToken, kind: "Weekly", daysOfWeek: ["Friday"]);
+
+        var schedule = Assert.Single(await store.GetAsync(123, CancellationToken)).Schedule;
+        Assert.Equal(AgentScheduleKind.Weekly, schedule.Kind);
+        Assert.Null(schedule.Date);
+        Assert.Equal([DayOfWeek.Friday], schedule.DaysOfWeek);
+        Assert.Equal(new TimeOnly(16, 30), schedule.Time);
+    }
+
+    [Fact]
+    public static async Task UpdateAsync_WeeklyBecomesOnce_ExpectTodayAndRepeatValuesDropped()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Weekly", daysOfWeek: ["Monday"], endDate: "2026-02-28");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        _ = await plugin.UpdateAsync(task.Id, CancellationToken, kind: "Once");
+
+        var schedule = Assert.Single(await store.GetAsync(123, CancellationToken)).Schedule;
+        Assert.Equal(AgentScheduleKind.Once, schedule.Kind);
+        Assert.Equal(new DateOnly(2026, 2, 1), schedule.Date);
+        Assert.Empty(schedule.DaysOfWeek);
+        Assert.Null(schedule.EndDate);
+    }
+
+    [Theory]
+    [InlineData("none", null)]
+    [InlineData("2026-03-31", "2026-03-31")]
+    [InlineData(null, "2026-02-28")]
+    public static async Task UpdateAsync_EndDate_ExpectRemovedReplacedOrKept(string? endDate, string? expected)
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily", endDate: "2026-02-28");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        _ = await plugin.UpdateAsync(task.Id, CancellationToken, time: "17:00", endDate: endDate);
+
+        Assert.Equal(
+            expected is null ? (DateOnly?)null : DateOnly.ParseExact(expected, "yyyy-MM-dd"),
+            Assert.Single(await store.GetAsync(123, CancellationToken)).Schedule.EndDate);
+    }
+
+    [Fact]
+    public static async Task UpdateAsync_PausedTask_ExpectStillPausedWithoutNextRun()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, "Daily");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+        Assert.True(await store.SetPausedAsync(123, task.Id, true, null, CancellationToken));
+
+        var result = await plugin.UpdateAsync(task.Id, CancellationToken, time: "18:00");
+
+        var updated = Assert.Single(await store.GetAsync(123, CancellationToken));
+        Assert.True(updated.IsPaused);
+        Assert.Null(updated.NextRunAt);
+        Assert.Equal(new TimeOnly(18, 0), updated.Schedule.Time);
+        Assert.Contains("paused", result);
+    }
+
+    [Theory]
+    [InlineData(null, "16:30", null, "already has these values")]
+    [InlineData("Send my agenda", null, null, "already has these values")]
+    [InlineData(null, "16:15", null, "half hour")]
+    [InlineData(null, null, "2026-01-31", "no future run")]
+    [InlineData("", null, null, "empty")]
+    public static async Task UpdateAsync_InvalidChange_ExpectErrorAndTaskUnchanged(string? text, string? time, string? date, string expected)
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, date: "2026-02-03");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => plugin.UpdateAsync(task.Id, CancellationToken, text, time: time, date: date));
+
+        Assert.Contains(expected, error.Message);
+        Assert.Equal(task, Assert.Single(await store.GetAsync(123, CancellationToken)));
+    }
+
+    [Fact]
+    public static async Task GetPreviewAsync_Update_ExpectOldValuesInReferenceAndAllNewValues()
+    {
+        var store = new InMemoryAgentScheduledTaskStore();
+        var plugin = CreatePlugin(store);
+        _ = await plugin.CreateAsync("Send my agenda", "16:30", CancellationToken, date: "2026-02-03");
+        var task = Assert.Single(await store.GetAsync(123, CancellationToken));
+
+        var preview = await plugin.GetPreviewAsync(
+            AgentScheduledTaskPlugin.UpdateFunctionName,
+            ReadArguments($$"""{"taskId":"{{task.Id}}","time":"18:00","kind":"Daily"}"""),
+            CancellationToken);
+
+        Assert.Equal("taskId", preview[0].Name);
+        Assert.Equal(task.Id, preview[0].Value);
+        Assert.Equal(
+            [new("taskText", "Send my agenda"), new("scheduleKind", "once"), new("scheduleTime", "16:30"),
+                new("scheduleZone", "Europe/Moscow"), new("scheduleDate", "2026-02-03")],
+            Assert.IsType<AgentActionArgument[]>(preview[0].Details));
+        Assert.Equal(
+            [new("taskText", "Send my agenda"), new("scheduleKind", "daily"), new("scheduleTime", "18:00"), new("scheduleZone", "Europe/Moscow")],
+            preview[1..]);
+        Assert.Equal(task, Assert.Single(await store.GetAsync(123, CancellationToken)));
+    }
+
+    [Fact]
     public static async Task ManageAsync_AnotherUserOwnsTask_ExpectNoAccess()
     {
         var store = new InMemoryAgentScheduledTaskStore();
@@ -245,6 +395,7 @@ public static class AgentScheduledTaskPluginTest
         Assert.Equal("[]", await other.ListAsync(CancellationToken));
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() => other.DeleteAsync(task.Id, CancellationToken));
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() => other.ResumeAsync(task.Id, CancellationToken));
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => other.UpdateAsync(task.Id, CancellationToken, time: "18:00"));
         _ = Assert.Single(await store.GetAsync(123, CancellationToken));
     }
 
