@@ -37,8 +37,8 @@ internal sealed class AgentChatService(
 {
     private const int MaxToolResultLength = 4000;
 
-    // Outlook allows four simultaneous requests to a mailbox: the rest is left for the other requests of the user
-    internal const int MaxParallelCalls = 2;
+    // Outlook allows four simultaneous requests to a mailbox
+    internal const int MaxParallelCalls = 4;
 
     public async ValueTask<AgentChatReply> SendAsync(AgentChatRequest request, CancellationToken cancellationToken)
     {
