@@ -330,6 +330,49 @@ public static class AgentActionFlowTest
     }
 
     [Fact]
+    public static async Task ConfirmActionAsync_ManyCalls_ExpectOnlyFewRunAtOnceAndAllAreExecuted()
+    {
+        const int callCount = 9;
+
+        var context = new FlowContext(
+            ToolCalls([.. Enumerable.Range(1, callCount).Select(static day => ("Timesheet-create-timesheet", CreateArgumentsFor($"2026-11-{day:00}")))]),
+            Text("Готово."));
+
+        var sync = new object();
+        var runningCount = 0;
+        var maxRunningCount = 0;
+
+        // The service is slow, so the calls sent at once overlap
+        context.Api.BeforeRespondAsync = async (request, cancellationToken) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("createTimesheet", StringComparison.Ordinal) is false)
+            {
+                return;
+            }
+
+            lock (sync)
+            {
+                runningCount++;
+                maxRunningCount = Math.Max(maxRunningCount, runningCount);
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+
+            lock (sync)
+            {
+                runningCount--;
+            }
+        };
+
+        var prepared = await context.Service.SendAsync(new(User, "спиши по 2 часа за девять дней", "ru"), TestContext.Current.CancellationToken);
+        var outcome = await context.Service.ConfirmActionAsync(User, prepared.Action!.Id, "ru", TestContext.Current.CancellationToken);
+
+        Assert.Equal(AgentActionStatus.Succeeded, outcome.Status);
+        Assert.Equal(callCount, context.ApiPaths.Length);
+        Assert.Equal(AgentChatService.MaxParallelCalls, maxRunningCount);
+    }
+
+    [Fact]
     public static async Task SendAsync_ModelRequestsTooManyWriteTools_ExpectNothingIsPreparedAndModelExplains()
     {
         var calls = Enumerable.Range(0, AgentToolInvocationFilter.MaxCapturedCalls + 1)

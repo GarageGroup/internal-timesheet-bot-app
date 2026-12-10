@@ -37,6 +37,9 @@ internal sealed class AgentChatService(
 {
     private const int MaxToolResultLength = 4000;
 
+    // Outlook allows four simultaneous requests to a mailbox: the rest is left for the other requests of the user
+    internal const int MaxParallelCalls = 2;
+
     public async ValueTask<AgentChatReply> SendAsync(AgentChatRequest request, CancellationToken cancellationToken)
     {
         var text = request.Text.Trim();
@@ -91,9 +94,13 @@ internal sealed class AgentChatService(
             return new(AgentActionStatus.NotFound);
         }
 
-        // The calls do not depend on each other, so they run in parallel and a failed one does not stop the rest
+        // The calls do not depend on each other, so they run in parallel and a failed one does not stop the rest.
+        // Only a few run at once: a service may refuse the calls over its limit of simultaneous requests of one user,
+        // as Outlook does for a mailbox
+        using var throttle = new SemaphoreSlim(MaxParallelCalls);
         var results = await Task.WhenAll(
-            action.Calls.Select(call => InvokeCallAsync(toolSet, user, call, schedule, cancellationToken))).ConfigureAwait(false);
+            action.Calls.Select(call => InvokeThrottledCallAsync(throttle, toolSet, user, call, schedule, cancellationToken)))
+            .ConfigureAwait(false);
 
         var succeededCount = results.Count(static result => result.IsSucceeded);
         var status = succeededCount switch
@@ -382,6 +389,22 @@ internal sealed class AgentChatService(
             .Where(function => AgentToolInvocationFilter.RequiresConfirmation(
                 option.NoConfirmationFunctions, function.Item1, function.Item2, scheduledRequestStore is not null))
             .Any(function => reply.Contains(function.Item2, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task<CallResult> InvokeThrottledCallAsync(
+        SemaphoreSlim throttle, AgentToolSet toolSet, AgentUserContext user, AgentActionCall call, AgentScheduledRequestPlugin? schedule,
+        CancellationToken cancellationToken)
+    {
+        await throttle.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            return await InvokeCallAsync(toolSet, user, call, schedule, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            throttle.Release();
+        }
     }
 
     private async Task<CallResult> InvokeCallAsync(

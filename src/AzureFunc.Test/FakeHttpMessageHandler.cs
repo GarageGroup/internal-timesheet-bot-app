@@ -28,8 +28,16 @@ internal sealed class FakeHttpMessageHandler(Func<HttpRequestMessage, HttpRespon
                     Body: body));
         }
 
+        if (BeforeRespondAsync is not null)
+        {
+            await BeforeRespondAsync.Invoke(request, cancellationToken);
+        }
+
         return respond(request);
     }
+
+    // Runs after a request is recorded and before it is answered: a test makes the service slow with it
+    public Func<HttpRequestMessage, CancellationToken, Task>? BeforeRespondAsync { get; set; }
 
     internal static HttpResponseMessage Json(string json, HttpStatusCode statusCode = HttpStatusCode.OK)
         =>
