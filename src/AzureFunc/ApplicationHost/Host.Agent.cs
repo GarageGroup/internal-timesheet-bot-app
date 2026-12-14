@@ -114,7 +114,8 @@ partial class ApplicationHost
                 Timeout = TimeSpan.FromSeconds(30)
             },
             option: signIn,
-            clientAssertionProvider: CreateClientAssertionProvider(signIn));
+            clientAssertionProvider: CreateClientAssertionProvider(signIn),
+            logger: serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger<EntraTokenClient>());
 
         var service = new AgentSignInService(
             option: signIn,

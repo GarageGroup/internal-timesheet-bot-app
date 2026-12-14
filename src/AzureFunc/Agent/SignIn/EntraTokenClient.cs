@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace GarageGroup.Internal.Timesheet;
 
@@ -12,12 +13,19 @@ namespace GarageGroup.Internal.Timesheet;
 internal sealed class EntraTokenClient(
     HttpClient httpClient,
     AgentSignInOption option,
-    Func<CancellationToken, ValueTask<string>>? clientAssertionProvider)
+    Func<CancellationToken, ValueTask<string>>? clientAssertionProvider,
+    ILogger? logger = null)
     : IEntraTokenClient
 {
     internal const string ClientAssertionScope = "api://AzureADTokenExchange/.default";
 
     private const string ClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+    // Entra sometimes answers a valid refresh request with this error after several seconds, and accepts the same
+    // refresh token in the next request. No other rejected request is sent again
+    private const string ServiceFailureCode = "AADSTS1100001";
+
+    internal TimeSpan RefreshRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     public ValueTask<EntraTokenSet> RedeemCodeAsync(string code, string codeVerifier, string scope, CancellationToken cancellationToken)
         =>
@@ -32,7 +40,34 @@ internal sealed class EntraTokenClient(
             },
             cancellationToken);
 
-    public ValueTask<EntraTokenSet> RefreshAsync(string refreshToken, string scope, CancellationToken cancellationToken)
+    public async ValueTask<EntraTokenSet> RefreshAsync(string refreshToken, string scope, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SendRefreshAsync(refreshToken, scope, cancellationToken).ConfigureAwait(false);
+        }
+        catch (EntraTokenException exception) when (exception.IsServiceFailure)
+        {
+            logger?.LogWarning(exception, "The token service has failed to refresh a token. The request will be sent once more");
+        }
+
+        await Task.Delay(RefreshRetryDelay, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var tokenSet = await SendRefreshAsync(refreshToken, scope, cancellationToken).ConfigureAwait(false);
+            logger?.LogInformation("The repeated token refresh request has succeeded");
+
+            return tokenSet;
+        }
+        catch (EntraTokenException exception) when (exception.IsServiceFailure)
+        {
+            logger?.LogWarning(exception, "The repeated token refresh request has failed with the same error of the token service");
+            throw;
+        }
+    }
+
+    private ValueTask<EntraTokenSet> SendRefreshAsync(string refreshToken, string scope, CancellationToken cancellationToken)
         =>
         SendAsync(
             new()
@@ -89,7 +124,10 @@ internal sealed class EntraTokenClient(
             throw new EntraTokenException(
                 $"The token request has failed: {token?.Error}. {token?.ErrorDescription}",
                 isGrantInvalid: string.Equals(token?.Error, "invalid_grant", StringComparison.Ordinal) ||
-                    string.Equals(token?.Error, "interaction_required", StringComparison.Ordinal));
+                    string.Equals(token?.Error, "interaction_required", StringComparison.Ordinal))
+            {
+                IsServiceFailure = token?.ErrorDescription?.Contains(ServiceFailureCode, StringComparison.Ordinal) is true
+            };
         }
 
         return new(token.AccessToken, token.RefreshToken, TimeSpan.FromSeconds(token.ExpiresIn))

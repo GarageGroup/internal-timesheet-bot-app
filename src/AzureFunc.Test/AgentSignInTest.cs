@@ -17,6 +17,9 @@ public static class AgentSignInTest
 {
     private const string Audience = "api://timesheet";
 
+    private const string ServiceFailureJson =
+        """{"error":"invalid_request","error_description":"AADSTS1100001: Non-retryable error has occurred. Underlying error code: 1003005."}""";
+
     private static readonly AgentUserContext User = new(TelegramUserId: 15, TelegramChatId: 27);
 
     private static readonly Guid EntraObjectId = new("6f1d2c3b-4a5e-4f60-8172-93a4b5c6d7e8");
@@ -133,6 +136,85 @@ public static class AgentSignInTest
 
         Assert.Equal(expectedIsGrantInvalid, exception.IsGrantInvalid);
         Assert.Equal("refresh_token", HttpUtility.ParseQueryString(handler.Requests[0].Body)["grant_type"]);
+    }
+
+    [Fact]
+    public static async Task TokenClient_RefreshFailsOnceWithServiceFailure_ExpectSecondRequestAndTokens()
+    {
+        var callCount = 0;
+        var handler = new FakeHttpMessageHandler(
+            _ => Interlocked.Increment(ref callCount) is 1
+                ? FakeHttpMessageHandler.Json(ServiceFailureJson, HttpStatusCode.BadRequest)
+                : FakeHttpMessageHandler.Json("""{"access_token":"access","refresh_token":"next-refresh","expires_in":3600}"""));
+
+        var client = new EntraTokenClient(new(handler), Option, static _ => new("assertion"))
+        {
+            RefreshRetryDelay = TimeSpan.Zero
+        };
+
+        var actual = await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken);
+
+        Assert.Equal(new("access", "next-refresh", TimeSpan.FromHours(1)), actual);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, static request => Assert.Equal("refresh", HttpUtility.ParseQueryString(request.Body)["refresh_token"]));
+    }
+
+    [Fact]
+    public static async Task TokenClient_RefreshFailsTwiceWithServiceFailure_ExpectExceptionAfterTwoRequests()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json(ServiceFailureJson, HttpStatusCode.BadRequest));
+
+        var client = new EntraTokenClient(new(handler), Option, static _ => new("assertion"))
+        {
+            RefreshRetryDelay = TimeSpan.Zero
+        };
+
+        var exception = await Assert.ThrowsAsync<EntraTokenException>(
+            async () => await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken));
+
+        Assert.True(exception.IsServiceFailure);
+        Assert.False(exception.IsGrantInvalid);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("invalid_grant")]
+    [InlineData("invalid_request")]
+    public static async Task TokenClient_RefreshFailsWithAnotherError_ExpectExceptionAfterOneRequest(string error)
+    {
+        var handler = new FakeHttpMessageHandler(
+            _ => FakeHttpMessageHandler.Json(
+                $$"""{"error":"{{error}}","error_description":"AADSTS70000: failure"}""", HttpStatusCode.BadRequest));
+
+        var client = new EntraTokenClient(new(handler), Option, static _ => new("assertion"))
+        {
+            RefreshRetryDelay = TimeSpan.Zero
+        };
+
+        var exception = await Assert.ThrowsAsync<EntraTokenException>(
+            async () => await client.RefreshAsync("refresh", "scope", TestContext.Current.CancellationToken));
+
+        Assert.False(exception.IsServiceFailure);
+        _ = Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public static async Task TokenClient_RedeemCodeFailsWithServiceFailure_ExpectExceptionAfterOneRequest()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json(ServiceFailureJson, HttpStatusCode.BadRequest));
+
+        var client = new EntraTokenClient(new(handler), Option, static _ => new("assertion"))
+        {
+            RefreshRetryDelay = TimeSpan.Zero
+        };
+
+        // An authorization code is accepted once, so its request is never sent again
+        _ = await Assert.ThrowsAsync<EntraTokenException>(
+            async () => await client.RedeemCodeAsync("auth-code", "verifier", "scope", TestContext.Current.CancellationToken));
+
+        _ = Assert.Single(handler.Requests);
     }
 
     [Fact]

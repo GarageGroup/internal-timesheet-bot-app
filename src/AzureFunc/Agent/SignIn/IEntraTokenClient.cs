@@ -15,6 +15,9 @@ internal sealed class EntraTokenException(string message, bool isGrantInvalid, E
     : Exception(message, innerException)
 {
     public bool IsGrantInvalid { get; } = isGrantInvalid;
+
+    // True for a failure of the token service itself that it reports as a rejected request: the same request passes a moment later
+    public bool IsServiceFailure { get; init; }
 }
 
 internal interface IEntraTokenClient
