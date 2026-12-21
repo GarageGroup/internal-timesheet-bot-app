@@ -125,13 +125,21 @@ internal sealed class AgentToolInvocationFilter(
             }
 
             var resultText = context.Result.ToString();
-            await entityCache.RememberAsync(telegramUserId, resultText, context.CancellationToken).ConfigureAwait(false);
+            // The personal snapshot is keyed by date only. A colleague's entries must never replace the user's.
+            if (function.Name is "get-timesheets-by-user")
+            {
+                Timesheets.RememberEmployee(context.Arguments, resultText);
+            }
+            else if (function.Name is not "search-users")
+            {
+                await entityCache.RememberAsync(telegramUserId, resultText, context.CancellationToken).ConfigureAwait(false);
+                Timesheets.Remember(context.Arguments, resultText);
+            }
 
             if (IsEmptyProjectSearch(function, resultText))
             {
                 context.Result = new(function, await AddUserProjectsAsync(context, resultText).ConfigureAwait(false));
             }
-            Timesheets.Remember(context.Arguments, resultText);
 
             UserSettingsChanged |= userSettingsFunctions.Contains(GetKey(function.PluginName, function.Name));
 

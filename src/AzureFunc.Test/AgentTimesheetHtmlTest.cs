@@ -10,6 +10,24 @@ public static class AgentTimesheetHtmlTest
     private static readonly AgentTimesheetLabels Labels = new(Total: "Итого", PeriodTotal: "Итого за период", HoursUnit: "ч");
 
     [Fact]
+    public static void Restore_SameDateForTwoEmployees_ExpectSeparateEntries()
+    {
+        const string id = "48402a04-5834-4c16-b5aa-278b253a1767";
+        const string date = "2026-01-01";
+        var snapshot = new AgentTimesheetSnapshot();
+        snapshot.Remember([new("dateFrom", date), new("dateTo", date)],
+            """{"timesheets":[{"date":"2026-01-01","projectName":"Personal","duration":5}]}""");
+        snapshot.RememberEmployee([new("userId", id), new("dateFrom", date), new("dateTo", date)],
+            """{"timesheets":[{"date":"2026-01-01","projectName":"Employee","duration":2}]}""");
+
+        var text = AgentTimesheetHtml.Restore(
+            $"""<timesheets userId="{id}"><day date="{date}"></day></timesheets>""", snapshot);
+
+        Assert.Contains("Employee", text);
+        Assert.DoesNotContain("Personal", text);
+    }
+
+    [Fact]
     public static void Expand_TextWithoutBlock_ExpectTextIsKept()
     {
         var actual = AgentTimesheetHtml.Expand("За этот день списаний нет.", Labels, "ru");

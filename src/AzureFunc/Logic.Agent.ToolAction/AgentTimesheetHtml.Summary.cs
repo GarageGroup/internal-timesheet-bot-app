@@ -28,9 +28,14 @@ partial class AgentTimesheetHtml
         =>
         SummaryRegex().Replace(text, match => RestoreSummary(match, snapshot));
 
-    private static string RestoreSummary(Match block, AgentTimesheetSnapshot snapshot)
+    private static string RestoreSummary(Match block, AgentTimesheetSnapshot root)
     {
         var attributes = block.Groups["attributes"].Value.TrimEnd().TrimEnd('/').TrimEnd();
+        if (SelectSnapshot(root, attributes) is not { } snapshot)
+        {
+            return string.Empty;
+        }
+
         var builder = new StringBuilder("<summary").Append(attributes).Append('>');
 
         var by = ByRegex().Match(attributes).Groups["value"].Value.Trim().ToLowerInvariant();
