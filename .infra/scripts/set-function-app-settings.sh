@@ -103,7 +103,7 @@ add_operations ExcludedOperations "${TIMESHEET_EXCLUDED_OPERATIONS:-sign-in-user
 
 # Only these operations are executed right away. Every other operation, including one added to the API later,
 # is executed after the user presses the Confirm button.
-add_operations NoConfirmationOperations "${TIMESHEET_NO_CONFIRMATION_OPERATIONS:-get-periods get-tags get-timesheets search-users get-timesheets-by-user get-projects search-projects get-profile get-subscriptions update-profile}"
+add_operations NoConfirmationOperations "${TIMESHEET_NO_CONFIRMATION_OPERATIONS:-get-periods get-tags get-timesheets search-users get-timesheets-by-user get-pto-requests-by-user get-projects search-projects get-profile get-subscriptions update-profile}"
 
 # After these operations the bot reads the user settings (the language) from Dataverse again.
 add_operations UserSettingsOperations "${TIMESHEET_USER_SETTINGS_OPERATIONS:-update-profile}"
