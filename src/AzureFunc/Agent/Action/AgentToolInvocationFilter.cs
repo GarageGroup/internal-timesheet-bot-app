@@ -76,6 +76,8 @@ internal sealed class AgentToolInvocationFilter(
     // True when a function that changes the user settings has been executed in this turn
     public bool UserSettingsChanged { get; private set; }
 
+    public bool CanContinue { get; private set; } = true;
+
     internal const string AnyFunction = "*";
 
     internal static string GetKey(string? toolName, string functionName)
@@ -95,13 +97,34 @@ internal sealed class AgentToolInvocationFilter(
         AutoFunctionInvocationContext context, Func<AutoFunctionInvocationContext, Task> next)
     {
         var function = context.Function;
+        var requiresConfirmation = RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name, schedule is not null);
+        var isRead = requiresConfirmation is false &&
+            userSettingsFunctions.Contains(GetKey(function.PluginName, function.Name)) is false;
+        CanContinue &= isRead;
+
+        try
+        {
+            await InvokeAsync(context, next, requiresConfirmation).ConfigureAwait(false);
+            logger.LogInformation("Agent tool {Tool}.{Function} handled, immediate read: {Read}", function.PluginName, function.Name, isRead);
+        }
+        catch (Exception)
+        {
+            logger.LogWarning("Agent tool {Tool}.{Function} failed", function.PluginName, function.Name);
+            throw;
+        }
+    }
+
+    private async Task InvokeAsync(
+        AutoFunctionInvocationContext context, Func<AutoFunctionInvocationContext, Task> next, bool requiresConfirmation)
+    {
+        var function = context.Function;
 
         if (context.Arguments is KernelArguments modelArguments)
         {
             NormalizeArguments(function.Metadata.Parameters, modelArguments);
         }
 
-        if (RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name, schedule is not null) is false)
+        if (requiresConfirmation is false)
         {
             if (LimitTop(context) is KernelArguments limitedArguments)
             {

@@ -5,6 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="UnexpectedError" xml:space="preserve"><value>Не удалось получить ответ агента. Попробуйте позже.</value></data>
+  <data name="IncompleteResponse" xml:space="preserve"><value>Агент остановился, не сформировав итоговый ответ. Перед повтором действий проверьте результат.</value></data>
   <data name="MessageTooLong" xml:space="preserve"><value>Сообщение слишком длинное. Сократите его и отправьте ещё раз.</value></data>
   <data name="SignInRequired" xml:space="preserve"><value>Чтобы я мог работать с вашими данными, войдите под корпоративной учётной записью. Ссылка действует 10 минут и предназначена только вам — не пересылайте её.</value></data>
   <data name="SignInButton" xml:space="preserve"><value>🔐 Войти</value></data>

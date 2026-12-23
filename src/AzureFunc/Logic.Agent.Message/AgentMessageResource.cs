@@ -6,6 +6,8 @@ internal static class AgentMessageResource
 
     public const string UnexpectedError = "UnexpectedError";
 
+    public const string IncompleteResponse = "IncompleteResponse";
+
     public const string MessageTooLong = "MessageTooLong";
 
     public const string SignInRequired = "SignInRequired";

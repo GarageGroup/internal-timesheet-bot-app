@@ -48,7 +48,9 @@ internal enum AgentChatFailureCode
 
     MessageTooLong,
 
-    EmptyResponse
+    EmptyResponse,
+
+    IncompleteResponse
 }
 
 internal sealed class AgentChatException(AgentChatFailureCode failureCode, string message, Exception? innerException = null)

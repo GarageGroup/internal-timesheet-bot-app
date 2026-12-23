@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -21,7 +22,7 @@ internal sealed record class AgentChatServiceOption(
     public IReadOnlySet<string> UserSettingsFunctions { get; init; } = new HashSet<string>();
 }
 
-internal sealed class AgentChatService(
+internal sealed partial class AgentChatService(
     IAgentKernelFactory kernelFactory,
     IAgentToolLoader toolLoader,
     IAgentHistoryStore historyStore,
@@ -118,7 +119,7 @@ internal sealed class AgentChatService(
 
         try
         {
-            var reply = await RunTurnAsync(user, toolSet, eventText, locale, schedule, cancellationToken).ConfigureAwait(false);
+            var reply = await RunTurnAsync(user, toolSet, eventText, locale, schedule, cancellationToken, afterConfirmation: true).ConfigureAwait(false);
             return new(status, action, reply)
             {
                 UserSettingsChanged = userSettingsChanged || reply.UserSettingsChanged
@@ -225,7 +226,8 @@ internal sealed class AgentChatService(
         AgentScheduledRequestPlugin? schedule,
         CancellationToken cancellationToken,
         AgentChatImage? image = null,
-        bool isScheduledRun = false)
+        bool isScheduledRun = false,
+        bool afterConfirmation = false)
     {
         var kernel = kernelFactory.Create();
         if (isScheduledRun)
@@ -276,23 +278,45 @@ internal sealed class AgentChatService(
         }
 
         var reply = await GetReplyAsync(kernel, history, cancellationToken, isScheduledRun).ConfigureAwait(false);
+        var progressRetries = 0;
+        var retriedTextCall = false;
 
-        // The model sometimes writes the calls as text instead of calling the functions, copying the notes about
-        // prepared actions from the history. Then nothing is prepared and the user gets no buttons, so the model is
-        // told about it and asked once more; a second such answer is not shown to the user
-        if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, kernel.Plugins))
+        while (filter.CapturedCalls.Count is 0 && string.IsNullOrEmpty(reply) is false)
         {
-            logger.LogWarning("The chat model has described the actions as text instead of calling the functions");
+            string instruction;
+            if (DescribesCalls(reply, kernel.Plugins))
+            {
+                if (retriedTextCall || filter.CanContinue is false)
+                {
+                    throw new AgentChatException(
+                        AgentChatFailureCode.Unknown, "The chat model has described the actions as text instead of calling the functions.");
+                }
 
-            history.AddAssistantMessage(reply!);
-            history.AddUserMessage(CallsAsTextEvent);
+                retriedTextCall = true;
+                instruction = CallsAsTextEvent;
+            }
+            else if (IsProgressReply(reply))
+            {
+                if (afterConfirmation || progressRetries >= 2 || filter.CanContinue is false)
+                {
+                    logger.LogWarning("Agent stopped after {Retries} progress retries, after confirmation: {Confirmed}", progressRetries, afterConfirmation);
+                    throw new AgentChatException(AgentChatFailureCode.IncompleteResponse, "The model returned only a progress message.");
+                }
+
+                progressRetries++;
+                instruction = ProgressEvent;
+            }
+            else
+            {
+                break;
+            }
+
+            logger.LogWarning("Continuing agent turn: {Reason}, progress retries: {Retries}",
+                instruction == ProgressEvent ? "progress" : "call as text", progressRetries);
+            history.AddAssistantMessage(reply);
+            history.AddUserMessage(instruction);
 
             reply = await GetReplyAsync(kernel, history, cancellationToken, isScheduledRun).ConfigureAwait(false);
-            if (filter.CapturedCalls.Count is 0 && DescribesCalls(reply, kernel.Plugins))
-            {
-                throw new AgentChatException(
-                    AgentChatFailureCode.Unknown, "The chat model has described the actions as text instead of calling the functions.");
-            }
         }
 
         if (filter.CapturedCalls.Count > 0)
@@ -346,16 +370,36 @@ internal sealed class AgentChatService(
         };
     }
 
+    internal const string ProgressEvent =
+        "[System event, not a user message] A progress message ends this turn. Continue now using the tool results already " +
+        "in this turn. Do not repeat completed actions. Call remaining tools or give the final answer. " +
+        "If blocked, explain what is missing or ask for clarification.";
+
+    // Match only standalone acknowledgements. A report, question or error following the phrase must survive.
+    internal static bool IsProgressReply(string reply)
+        =>
+        reply.Length <= 160 && ProgressPattern().IsMatch(reply.Trim(' ', '.', '…', '!', '*', '⏳'));
+
+    [GeneratedRegex(
+        @"\A(?:(?:подождите(?: немного)?|пожалуйста, подождите|одну минуту|хорошо|please wait|one moment)[,. ]+)?" +
+        @"(?:(?:сейчас |уже )?(?:выполняю|проверю|проверяю|начинаю обработку|обрабатываю|собираю|формирую|готовлю|составляю)" +
+        @"(?: (?:запрос|задачу|отч[её]т|данные|списания|сотрудников|остальных сотрудников|данные сотрудников|результаты))?" +
+        @"(?:[, .]+(?:это займ[её]т некоторое время|подождите немного))?" +
+        @"|подождите(?: немного)?|одну минуту|please wait|one moment|(?:i['’]m )?(?:working on it|checking now|preparing the report))\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ProgressPattern();
+
     internal const string CallsAsTextEvent =
         "[System event, not a user message] Your previous answer wrote the actions as text instead of calling the functions. " +
         "NOTHING has been prepared, and the user has no confirmation button. Never write function names or their arguments " +
         "as text. Call the functions now, all of them in one answer; if a parameter is missing, ask the user about it instead.";
 
-    private static async Task<string?> GetReplyAsync(
+    private async Task<string?> GetReplyAsync(
         Kernel kernel, ChatHistory history, CancellationToken cancellationToken, bool isScheduledRun)
     {
         try
         {
+            var started = timeProvider.GetTimestamp();
             var result = await kernel.GetRequiredService<IChatCompletionService>().GetChatMessageContentAsync(
                 history,
                 new PromptExecutionSettings
@@ -365,6 +409,12 @@ internal sealed class AgentChatService(
                 },
                 kernel,
                 cancellationToken).ConfigureAwait(false);
+
+            var usage = result.Metadata?.GetValueOrDefault("Usage") as OpenAI.Chat.ChatTokenUsage;
+            logger.LogInformation(
+                "Agent completion in {ElapsedMs} ms, finish: {FinishReason}, final model response tokens: {InputTokens} in, {OutputTokens} out",
+                timeProvider.GetElapsedTime(started).TotalMilliseconds, result.Metadata?.GetValueOrDefault("FinishReason"),
+                usage?.InputTokenCount, usage?.OutputTokenCount);
 
             return result.Content?.Trim();
         }

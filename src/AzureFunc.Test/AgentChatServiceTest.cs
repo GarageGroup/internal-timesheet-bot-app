@@ -17,6 +17,95 @@ public static class AgentChatServiceTest
 
     private static readonly AgentMessageOption Option = new(TimeZoneInfo.Utc, MaxTextLength: 20, MaxHistoryMessageCount: 4);
 
+    [Theory]
+    [InlineData("Начинаю обработку сотрудников, это займёт некоторое время.")]
+    [InlineData("Выполняю…")]
+    [InlineData("Сейчас проверю.")]
+    [InlineData("Подождите немного, формирую отчёт.")]
+    [InlineData("I'm working on it.")]
+    public static async Task SendAsync_ProgressOnly_ExpectContinuationAndOnlyFinalTurnSaved(string progress)
+    {
+        var chat = new FakeChatCompletionService(progress, "Готово");
+        var store = new FakeHistoryStore([]);
+        var service = CreateService(chat, store);
+
+        var result = await service.SendAsync(new(User, "отчёт", "ru"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Готово", result.Text);
+        Assert.Equal(2, chat.Histories.Count);
+        Assert.Equal(progress, chat.Histories[1][^2].Item2);
+        Assert.Equal(AgentChatService.ProgressEvent, chat.Histories[1][^1].Item2);
+        Assert.Equal([(User, "отчёт", "Готово", 4)], store.Appended);
+    }
+
+    [Theory]
+    [InlineData("Сейчас проверю. За какой период?")]
+    [InlineData("Выполняю. Итог: 2 дня")]
+    [InlineData("Выполняю проверку по расписанию каждую пятницу.")]
+    public static void IsProgressReply_ContainsMoreThanProgress_ExpectFalse(string reply)
+        =>
+        Assert.False(AgentChatService.IsProgressReply(reply));
+
+    [Fact]
+    public static async Task SendAsync_RepeatedProgress_ExpectTwoRetriesAndNoSavedReply()
+    {
+        var chat = new FakeChatCompletionService("Выполняю");
+        var store = new FakeHistoryStore([]);
+        var service = CreateService(chat, store);
+
+        var exception = await Assert.ThrowsAsync<AgentChatException>(
+            async () => await service.SendAsync(new(User, "отчёт", "ru"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(AgentChatFailureCode.IncompleteResponse, exception.FailureCode);
+        Assert.Equal(3, chat.Histories.Count);
+        Assert.Empty(store.Appended);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public static async Task SendAsync_ProgressAfterWriteRequest_ExpectNoReplay(bool immediate)
+    {
+        var chat = new FakeChatCompletionService("Выполняю");
+        var calls = 0;
+        var update = KernelFunctionFactory.CreateFromMethod(() => ++calls, "update-profile");
+        var tools = new FakeToolLoader(null, [KernelPluginFactory.CreateFromFunctions("Settings", [update])]);
+        var settings = new HashSet<string> { "Settings.update-profile" };
+        var service = CreateService(chat, new FakeHistoryStore([]), tools,
+            noConfirmation: immediate ? settings : null, userSettings: settings);
+        chat.Invoke = async (kernel, history, token) =>
+        {
+            var function = kernel.Plugins["Settings"]["update-profile"];
+            var context = new AutoFunctionInvocationContext(
+                kernel, function, new FunctionResult(function), history, new(AuthorRole.Assistant, string.Empty))
+            {
+                Arguments = new(),
+                FunctionCount = 1
+            };
+            await Assert.Single(kernel.AutoFunctionInvocationFilters).OnAutoFunctionInvocationAsync(
+                context, async invocation => invocation.Result = await function.InvokeAsync(kernel, invocation.Arguments, token));
+        };
+
+        var request = new AgentChatRequest(User, "update", "en");
+        if (immediate)
+        {
+            var exception = await Assert.ThrowsAsync<AgentChatException>(
+                async () => await service.SendAsync(request, TestContext.Current.CancellationToken));
+
+            Assert.Equal(AgentChatFailureCode.IncompleteResponse, exception.FailureCode);
+            Assert.Equal(1, calls);
+        }
+        else
+        {
+            var reply = await service.SendAsync(request, TestContext.Current.CancellationToken);
+
+            Assert.NotNull(reply.Action);
+            Assert.Equal(0, calls);
+        }
+
+        Assert.Single(chat.Histories);
+    }
+
     [Fact]
     public static async Task SendAsync_ModelReturnsText_ExpectReplyAndSavedTurn()
     {
@@ -262,13 +351,13 @@ public static class AgentChatServiceTest
 
     private sealed class FakeChatCompletionService : IChatCompletionService
     {
-        private readonly string? content;
+        private readonly Queue<string> replies = new();
 
         private readonly Exception? failure;
 
-        internal FakeChatCompletionService(string content)
+        internal FakeChatCompletionService(params string[] replies)
             =>
-            this.content = content;
+            this.replies = new(replies);
 
         internal FakeChatCompletionService(Exception failure)
             =>
@@ -293,7 +382,7 @@ public static class AgentChatServiceTest
                 await Invoke(kernel!, chatHistory, cancellationToken);
             }
 
-            return failure is null ? [new(AuthorRole.Assistant, content)] : throw failure;
+            return failure is null ? [new(AuthorRole.Assistant, replies.Count > 1 ? replies.Dequeue() : replies.Peek())] : throw failure;
         }
 
         public IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
