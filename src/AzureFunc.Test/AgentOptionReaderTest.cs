@@ -16,6 +16,10 @@ public static class AgentOptionReaderTest
         Assert.Null(actual.SignIn);
         Assert.Null(actual.Voice);
         Assert.Equal(2000, actual.Message.MaxTextLength);
+        Assert.Equal(500, actual.Message.MaxScheduledRequestLength);
+        Assert.Equal(10, actual.Message.MaxScheduledRequestCount);
+        Assert.Equal(300, actual.Message.MaxRuleLength);
+        Assert.Equal(20, actual.Message.MaxRuleCount);
         Assert.Equal(20, actual.Message.MaxHistoryMessageCount);
         Assert.Equal("TimesheetBotAgentConversation", actual.Storage.ConversationTableName);
         Assert.Equal("TimesheetBotAgentScheduledRequest", actual.Storage.ScheduledRequestTableName);
@@ -357,6 +361,48 @@ public static class AgentOptionReaderTest
         };
 
         _ = Assert.Throws<InvalidOperationException>(() => AgentOptionReader.Read(BuildConfiguration(settings)));
+    }
+
+    [Fact]
+    public static void Read_CustomMessageLimits_ExpectConfiguredValues()
+    {
+        var option = AgentOptionReader.Read(BuildConfiguration(new()
+        {
+            ["Agent:Message:MaxTextLength"] = "4096",
+            ["Agent:Message:MaxScheduledRequestLength"] = "3500",
+            ["Agent:Message:MaxScheduledRequestCount"] = "15",
+            ["Agent:Message:MaxRuleLength"] = "1000",
+            ["Agent:Message:MaxRuleCount"] = "25"
+        }));
+
+        Assert.Equal(4096, option.Message.MaxTextLength);
+        Assert.Equal(3500, option.Message.MaxScheduledRequestLength);
+        Assert.Equal(15, option.Message.MaxScheduledRequestCount);
+        Assert.Equal(1000, option.Message.MaxRuleLength);
+        Assert.Equal(25, option.Message.MaxRuleCount);
+
+        var prompt = AgentPromptProvider.ApplyLimits(AgentPromptProvider.ReadPackagedTemplate(), option.Message);
+
+        Assert.Contains("3500 символов", prompt);
+        Assert.Contains("на пользователя — 15", prompt);
+        Assert.Contains("1000 символов", prompt);
+        Assert.Contains("25 правил", prompt);
+        Assert.DoesNotContain("{{Max", prompt);
+    }
+
+    [Theory]
+    [InlineData("MaxTextLength", "0")]
+    [InlineData("MaxScheduledRequestLength", "-1")]
+    [InlineData("MaxScheduledRequestCount", "0")]
+    [InlineData("MaxRuleLength", "0")]
+    [InlineData("MaxRuleCount", "-1")]
+    [InlineData("MaxRuleCount", "invalid")]
+    public static void Read_InvalidMessageLimit_ExpectKeyInError(string name, string value)
+    {
+        var key = $"Agent:Message:{name}";
+        var error = Assert.Throws<InvalidOperationException>(() => AgentOptionReader.Read(BuildConfiguration(new() { [key] = value })));
+
+        Assert.Contains(key, error.Message);
     }
 
     // The chat model settings are always required, so every configuration starts from them

@@ -27,7 +27,8 @@ internal sealed class TableAgentScheduledRequestStore(
         return [.. requests.OrderBy(static request => request.CreatedAt).ThenBy(static request => request.Id, StringComparer.Ordinal)];
     }
 
-    public async ValueTask AddAsync(AgentScheduledRequest request, CancellationToken cancellationToken)
+    public async ValueTask AddAsync(
+        AgentScheduledRequest request, CancellationToken cancellationToken, int maxCount = AgentMessageOption.DefaultMaxScheduledRequestCount)
     {
         if (AgentScheduledRequest.IsValidId(request.Id) is false)
         {
@@ -48,9 +49,9 @@ internal sealed class TableAgentScheduledRequestStore(
                 entity.PartitionKey, CreateGuardRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
 
             var requests = await GetAsync(request.TelegramUserId, cancellationToken).ConfigureAwait(false);
-            if (requests.Count >= IAgentScheduledRequestStore.MaxRequestCount)
+            if (requests.Count >= maxCount)
             {
-                throw new InvalidOperationException(IAgentScheduledRequestStore.RequestLimitError);
+                throw new InvalidOperationException(IAgentScheduledRequestStore.RequestLimitError(maxCount));
             }
 
             var guard = new TableEntity(entity.PartitionKey, CreateGuardRowKey) { ["LastRequestId"] = request.Id };

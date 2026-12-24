@@ -12,7 +12,8 @@ namespace GarageGroup.Internal.Timesheet;
 // so a rule is saved or deleted only after the user confirms its exact text with a button.
 // This matters because a rule stays in the prompt of every later turn: a text from a meeting or an image
 // that talks the model into saving a rule must not get there without the user seeing it
-internal sealed class AgentUserRulePlugin(IAgentUserRuleStore store, long telegramUserId, TimeProvider timeProvider)
+internal sealed class AgentUserRulePlugin(
+    IAgentUserRuleStore store, long telegramUserId, TimeProvider timeProvider, int maxRuleLength, int maxRuleCount)
 {
     internal const string PluginName = "Rules";
 
@@ -20,20 +21,19 @@ internal sealed class AgentUserRulePlugin(IAgentUserRuleStore store, long telegr
 
     internal const string DeleteFunctionName = "delete-user-rule";
 
-    internal const int MaxRuleCount = 20;
-
-    internal const int MaxRuleLength = 300;
-
-    internal static KernelPlugin Create(IAgentUserRuleStore store, long telegramUserId, TimeProvider timeProvider)
+    internal static KernelPlugin Create(
+        IAgentUserRuleStore store, long telegramUserId, TimeProvider timeProvider,
+        int maxRuleLength = AgentMessageOption.DefaultMaxRuleLength, int maxRuleCount = AgentMessageOption.DefaultMaxRuleCount)
         =>
-        KernelPluginFactory.CreateFromObject(new AgentUserRulePlugin(store, telegramUserId, timeProvider), PluginName);
+        KernelPluginFactory.CreateFromObject(
+            new AgentUserRulePlugin(store, telegramUserId, timeProvider, maxRuleLength, maxRuleCount), PluginName);
 
     [KernelFunction(SaveFunctionName)]
     [Description(
         "Saves a standing rule of the user about their time entries and meetings. " +
         "Call it only when the user asks in their own message to remember something for the future.")]
     public async Task<string> SaveAsync(
-        [Description("The rule as one complete sentence that is clear without the conversation, at most 300 characters")] string rule,
+        [Description("The rule as one complete sentence that is clear without the conversation, within the rule length limit in the system prompt")] string rule,
         CancellationToken cancellationToken)
     {
         var text = Normalize(rule);
@@ -42,9 +42,9 @@ internal sealed class AgentUserRulePlugin(IAgentUserRuleStore store, long telegr
             throw new InvalidOperationException("The rule is empty.");
         }
 
-        if (text.Length > MaxRuleLength)
+        if (text.Length > maxRuleLength)
         {
-            throw new InvalidOperationException($"The rule is longer than {MaxRuleLength} characters. Ask the user to make it shorter.");
+            throw new InvalidOperationException($"The rule is longer than {maxRuleLength} characters. Ask the user to make it shorter.");
         }
 
         var rules = await store.GetAsync(telegramUserId, cancellationToken).ConfigureAwait(false);
@@ -53,10 +53,10 @@ internal sealed class AgentUserRulePlugin(IAgentUserRuleStore store, long telegr
             return "The user already has this rule. Nothing has been changed.";
         }
 
-        if (rules.Count >= MaxRuleCount)
+        if (rules.Count >= maxRuleCount)
         {
             throw new InvalidOperationException(
-                $"The user already has {MaxRuleCount} rules, which is the maximum. A rule must be deleted before another one is saved.");
+                $"The limit is {maxRuleCount} rules. Delete a rule before saving another.");
         }
 
         await store.AddAsync(

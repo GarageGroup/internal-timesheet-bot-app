@@ -187,6 +187,25 @@ public static class AgentScheduledRequestPluginTest
     }
 
     [Fact]
+    public static async Task CreateAsync_CustomLimits_ExpectLengthAndCountEnforcedAfterZoneChange()
+    {
+        var store = new InMemoryAgentScheduledRequestStore();
+        var plugin = new AgentScheduledRequestPlugin(store, 123, 456, "en", TimeZoneInfo.Utc, new FixedTime(), maxLength: 4, maxCount: 1)
+            .WithTimeZone(TimeZoneInfo.Utc);
+
+        _ = await plugin.CreateAsync("1234", "16:30", CancellationToken, "Daily");
+        var request = Assert.Single(await store.GetAsync(123, CancellationToken));
+        var lengthError = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => plugin.UpdateAsync(request.Id, CancellationToken, text: "12345"));
+        var countError = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => plugin.CreateAsync("1234", "17:30", CancellationToken, "Daily"));
+
+        Assert.Contains("longer than 4", lengthError.Message);
+        Assert.Contains("limit is 1", countError.Message);
+        Assert.Equal("1234", Assert.Single(await store.GetAsync(123, CancellationToken)).Text);
+    }
+
+    [Fact]
     public static async Task CreateAsync_ElevenConcurrentRequests_ExpectTenTasks()
     {
         var store = new InMemoryAgentScheduledRequestStore();

@@ -30,6 +30,24 @@ for variable in "${required[@]}"; do
   [[ -n "${!variable:-}" ]] || { echo "Missing $variable" >&2; exit 1; }
 done
 
+# An unset GitHub variable leaves an existing Azure override untouched.
+message_settings=()
+add_message_limit() {
+  local name="$1" key="$2" value="${!1:-}"
+  [[ -n "$value" ]] || return 0
+  if [[ ! "$value" =~ ^[1-9][0-9]{0,9}$ ]] || (( value > 2147483647 )); then
+    echo "$name must be a positive 32-bit integer" >&2
+    exit 1
+  fi
+  message_settings+=("Agent__Message__${key}=$value")
+}
+
+add_message_limit AGENT_MAX_TEXT_LENGTH MaxTextLength
+add_message_limit AGENT_MAX_SCHEDULED_REQUEST_LENGTH MaxScheduledRequestLength
+add_message_limit AGENT_MAX_SCHEDULED_REQUEST_COUNT MaxScheduledRequestCount
+add_message_limit AGENT_MAX_RULE_LENGTH MaxRuleLength
+add_message_limit AGENT_MAX_RULE_COUNT MaxRuleCount
+
 storage_key="$(az storage account keys list \
   --resource-group "$AZURE_RESOURCE_GROUP_NAME" \
   --account-name "$STORAGE_ACCOUNT_NAME" \
@@ -53,6 +71,7 @@ shared_apim_address="https://${APIM_SERVICE_NAME}.azure-api.net"
 timesheet_api_path="${TIMESHEET_API_PATH#/}"
 
 agent_settings=(
+  "${message_settings[@]}"
   "Agent__Foundry__ProjectEndpoint=$FOUNDRY_PROJECT_ENDPOINT"
   "Agent__Foundry__ModelId=$FOUNDRY_CHAT_DEPLOYMENT_NAME"
   "Agent__Foundry__ManagedIdentityClientId=$AGENT_MANAGED_IDENTITY_CLIENT_ID"

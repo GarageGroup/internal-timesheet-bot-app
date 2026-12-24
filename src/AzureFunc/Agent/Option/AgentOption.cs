@@ -54,6 +54,22 @@ internal sealed record class AgentFoundryOption(Uri ProjectEndpoint, string Mode
 
 internal sealed record class AgentMessageOption(TimeZoneInfo TimeZone, int MaxTextLength, int MaxHistoryMessageCount)
 {
+    internal const int DefaultMaxScheduledRequestLength = 500;
+
+    internal const int DefaultMaxScheduledRequestCount = 10;
+
+    internal const int DefaultMaxRuleLength = 300;
+
+    internal const int DefaultMaxRuleCount = 20;
+
+    public int MaxScheduledRequestLength { get; init; } = DefaultMaxScheduledRequestLength;
+
+    public int MaxScheduledRequestCount { get; init; } = DefaultMaxScheduledRequestCount;
+
+    public int MaxRuleLength { get; init; } = DefaultMaxRuleLength;
+
+    public int MaxRuleCount { get; init; } = DefaultMaxRuleCount;
+
     // How long a prepared action waits for the user's confirmation
     public TimeSpan ActionTtl { get; init; } = TimeSpan.FromMinutes(10);
 }

@@ -172,7 +172,8 @@ internal sealed partial class AgentChatService(
             ? found
             : option.Message.TimeZone;
 
-        return new(scheduledRequestStore, user.TelegramUserId, user.TelegramChatId, locale, zone, timeProvider);
+        return new(scheduledRequestStore, user.TelegramUserId, user.TelegramChatId, locale, zone, timeProvider,
+            maxLength: option.Message.MaxScheduledRequestLength, maxCount: option.Message.MaxScheduledRequestCount);
     }
 
     private async ValueTask<AgentToolSet> LoadToolsAsync(
@@ -182,7 +183,8 @@ internal sealed partial class AgentChatService(
 
         if (isScheduledRun is false && userRuleStore is not null)
         {
-            toolSet = toolSet.With(AgentUserRulePlugin.Create(userRuleStore, user.TelegramUserId, timeProvider));
+            toolSet = toolSet.With(AgentUserRulePlugin.Create(
+                userRuleStore, user.TelegramUserId, timeProvider, option.Message.MaxRuleLength, option.Message.MaxRuleCount));
         }
 
         return schedule is null ? toolSet : toolSet.With(schedule.CreatePlugin());
@@ -193,6 +195,8 @@ internal sealed partial class AgentChatService(
     {
         var template = await promptProvider.BuildAsync(locale, cancellationToken).ConfigureAwait(false);
         var prompt = AgentSchedulePrompt.Apply(template, isScheduledRun is false && scheduledRequestStore is not null, logger);
+        prompt = AgentPromptProvider.ApplyLimits(prompt, option.Message);
+
         if (userRuleStore is null)
         {
             return prompt;

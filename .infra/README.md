@@ -256,12 +256,19 @@ shared dependencies. Для уже существующей Function App её ф
 | `TIMESHEET_BOT_HEALTH_NAME` | Сегмент адреса health check бота в общем Health Check API (`/health/<name>`); по умолчанию `timesheet-bot`. Должен совпадать со значением, с которым запускался `publish-health-check.sh` |
 | `TIMESHEET_ALLOWED_OPERATIONS` | Operation ID через пробел, доступные модели. По умолчанию пусто: доступны все операции API |
 | `TIMESHEET_EXCLUDED_OPERATIONS` | Operation ID через пробел, которые модели недоступны. По умолчанию `sign-in-user sign-out-user get-last-projects subscribe-to-notifications` |
+| `AGENT_MAX_TEXT_LENGTH` | `Agent__Message__MaxTextLength`. Длина входящего сообщения. По умолчанию 2000 |
+| `AGENT_MAX_SCHEDULED_REQUEST_LENGTH` | `Agent__Message__MaxScheduledRequestLength`. Длина инструкции по расписанию. По умолчанию 500 |
+| `AGENT_MAX_SCHEDULED_REQUEST_COUNT` | `Agent__Message__MaxScheduledRequestCount`. Число запросов по расписанию на пользователя. По умолчанию 10 |
+| `AGENT_MAX_RULE_LENGTH` | `Agent__Message__MaxRuleLength`. Длина пользовательского правила. По умолчанию 300 |
+| `AGENT_MAX_RULE_COUNT` | `Agent__Message__MaxRuleCount`. Число правил на пользователя. По умолчанию 20 |
 | `TIMESHEET_NO_CONFIRMATION_OPERATIONS` | Operation ID через пробел, которые модель выполняет сразу. Любая другая операция, в том числе добавленная в API позже, выполняется только после нажатия кнопки «Подтвердить». По умолчанию операции чтения и `update-profile` |
 | `TIMESHEET_USER_SETTINGS_OPERATIONS` | Operation ID через пробел, которые меняют настройки пользователя (язык); после них бот заново читает профиль из Dataverse. По умолчанию `update-profile` |
 | `CALENDAR_MCP_URL` | Необязательный адрес MCP-сервера календаря Outlook в общем APIM, например `https://<apim>.azure-api.net/calendar-mcp/mcp`. Если не задан, календаря у агента нет |
 | `CALENDAR_MCP_AUDIENCE` | Audience токена пользователя для MCP-сервера календаря. По умолчанию `api://<AGENT_SIGN_IN_CLIENT_ID>`: сервер принимает токен приложения входа и обменивает его на токен Microsoft Graph |
 | `CALENDAR_NO_CONFIRMATION_OPERATIONS` | Инструменты календаря через пробел, которые выполняются без кнопки «Подтвердить». По умолчанию `list_meetings find_people get_meeting get_my_profile get_schedule`: без `get_schedule` в этом списке бот не показывает занятость участников в карточке встречи; создание, изменение, отмена и ответ на приглашение всегда подтверждаются |
 | `PRODUCTION_CALENDAR_PATH` | Необязательный URL suffix API производственного календаря в общем APIM: `production-calendar-test` для Test, `production-calendar-prod` для Prod. Если не задан, бот не отвечает на вопросы о рабочих днях. OpenAPI-описание бот читает из общего Swagger API (`/swagger/production-calendar/swagger.json`) с ключом `TIMESHEET_SWAGGER_SUBSCRIPTION_KEY`, поэтому в окружении должна быть выложена версия сервиса календаря, которая публикует там описание; если описание недоступно, бот работает без календаря |
+
+Лимиты AGENT_MAX_* задаются положительными целыми числами в GitHub Environment. При первом внедрении выберите Settings, Code и Prompt в Install бота. Для последующих изменений достаточно Settings. При публикации релиза настройки также применяются через update-function-app-settings.sh. Пустая или отсутствующая переменная сохраняет существующее значение в Azure. Для возврата к исходному лимиту укажите его явно. Длина считается в единицах UTF-16 после нормализации текста.
 
 #### Системный промпт
 

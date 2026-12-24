@@ -14,7 +14,9 @@ namespace GarageGroup.Internal.Timesheet;
 // so the request gets the date the user has seen on the card, not the date of the confirmation
 internal sealed class AgentScheduledRequestPlugin(
     IAgentScheduledRequestStore store, long userId, long chatId, string locale, TimeZoneInfo timeZone, TimeProvider timeProvider,
-    DateOnly? onceDate = null)
+    DateOnly? onceDate = null,
+    int maxLength = AgentMessageOption.DefaultMaxScheduledRequestLength,
+    int maxCount = AgentMessageOption.DefaultMaxScheduledRequestCount)
 {
     internal const string PluginName = "Schedule";
 
@@ -45,11 +47,11 @@ internal sealed class AgentScheduledRequestPlugin(
 
     internal AgentScheduledRequestPlugin WithTimeZone(TimeZoneInfo zone)
         =>
-        new(store, userId, chatId, locale, zone, timeProvider, onceDate);
+        new(store, userId, chatId, locale, zone, timeProvider, onceDate, maxLength, maxCount);
 
     internal AgentScheduledRequestPlugin WithOnceDate(DateOnly date)
         =>
-        new(store, userId, chatId, locale, timeZone, timeProvider, date);
+        new(store, userId, chatId, locale, timeZone, timeProvider, date, maxLength, maxCount);
 
     [KernelFunction(ListFunctionName)]
     [Description("Lists the user's scheduled requests. Use the identifiers internally to manage requests.")]
@@ -80,7 +82,7 @@ internal sealed class AgentScheduledRequestPlugin(
     [KernelFunction(CreateFunctionName)]
     [Description("Creates a scheduled request that the user asks for in their own message.")]
     public async Task<string> CreateAsync(
-        [Description("A complete standalone instruction for each run, at most 500 characters")] string text,
+        [Description("A complete standalone instruction for each run, within the scheduled request length limit in the system prompt")] string text,
         [Description("Local time in HH:mm, on the hour or half hour")] string time,
         CancellationToken cancellationToken,
         [Description("Once, Daily, Weekly or Monthly. Once if omitted")] string? kind = null,
@@ -99,7 +101,7 @@ internal sealed class AgentScheduledRequestPlugin(
         {
             Locale = locale,
             NextRunAt = next
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken, maxCount).ConfigureAwait(false);
 
         var local = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZoneId));
         return FormattableString.Invariant($"The request was created. Its first run is at {local:yyyy-MM-dd HH:mm zzz} ({schedule.TimeZoneId}).");
@@ -110,7 +112,7 @@ internal sealed class AgentScheduledRequestPlugin(
     public async Task<string> UpdateAsync(
         string requestId,
         CancellationToken cancellationToken,
-        [Description("A complete standalone instruction for each run, at most 500 characters")] string? text = null,
+        [Description("A complete standalone instruction for each run, within the scheduled request length limit in the system prompt")] string? text = null,
         [Description("Once, Daily, Weekly or Monthly")] string? kind = null,
         [Description("Local time in HH:mm, on the hour or half hour")] string? time = null,
         [Description("Date in yyyy-MM-dd for Once")] string? date = null,
@@ -358,12 +360,13 @@ internal sealed class AgentScheduledRequestPlugin(
         =>
         new("The user has no scheduled request with this identifier.");
 
-    private static string NormalizeText(string? text)
+    private string NormalizeText(string? text)
         =>
         AgentUserRulePlugin.Normalize(text) switch
         {
             { Length: 0 } => throw new InvalidOperationException("The request text is empty."),
-            { Length: > 500 } => throw new InvalidOperationException("The request text is longer than 500 characters."),
+            { Length: var length } when length > maxLength =>
+                throw new InvalidOperationException($"The request text is longer than {maxLength} characters."),
             var normalized => normalized
         };
 

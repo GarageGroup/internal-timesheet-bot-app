@@ -170,18 +170,27 @@ internal static partial class AgentOptionReader
 
     private static AgentMessageOption ReadMessage(IConfigurationSection section)
     {
-        var maxTextLength = section.GetValue("MaxTextLength", 2000);
-        var maxHistoryMessageCount = section.GetValue("MaxHistoryMessageCount", 20);
-
-        if (maxTextLength <= 0 || maxHistoryMessageCount < 0)
+        int ReadLimit(string key, int fallback, int minimum = 1)
         {
-            throw new InvalidOperationException("Agent:Message limits must not be negative.");
+            var value = section.GetValue(key, fallback);
+            if (value < minimum)
+            {
+                throw new InvalidOperationException($"{section.Path}:{key} must be at least {minimum}.");
+            }
+
+            return value;
         }
 
-        return new(
+        return new AgentMessageOption(
             TimeZone: TimeZoneInfo.FindSystemTimeZoneById(section["TimeZoneId"].OrNullIfWhiteSpace() ?? "Europe/Moscow"),
-            MaxTextLength: maxTextLength,
-            MaxHistoryMessageCount: maxHistoryMessageCount);
+            MaxTextLength: ReadLimit("MaxTextLength", 2000),
+            MaxHistoryMessageCount: ReadLimit("MaxHistoryMessageCount", 20, 0))
+        {
+            MaxScheduledRequestLength = ReadLimit("MaxScheduledRequestLength", AgentMessageOption.DefaultMaxScheduledRequestLength),
+            MaxScheduledRequestCount = ReadLimit("MaxScheduledRequestCount", AgentMessageOption.DefaultMaxScheduledRequestCount),
+            MaxRuleLength = ReadLimit("MaxRuleLength", AgentMessageOption.DefaultMaxRuleLength),
+            MaxRuleCount = ReadLimit("MaxRuleCount", AgentMessageOption.DefaultMaxRuleCount)
+        };
     }
 
     private static AgentToolOption[] ReadTools(IConfigurationSection section)
