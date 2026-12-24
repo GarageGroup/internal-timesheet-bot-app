@@ -82,6 +82,11 @@ internal sealed class AgentToolLoader : IAgentToolLoader
                 }
             }
 
+            if (AgentEmployeeSummaryPlugin.TryCreate(plugins, tools) is { } summary)
+            {
+                plugins.Add(summary);
+            }
+
             return new(plugins, resources);
         }
         catch
@@ -143,12 +148,15 @@ internal sealed class AgentToolLoader : IAgentToolLoader
 #pragma warning restore SKEXP0040
         }
 
-        if (tool.AllowedOperations.Length > 0 || tool.ExcludedOperations.Length > 0 || specification.Roles.Count > 0)
+        var isTimesheet = tool.Name is "Timesheet";
+        if (isTimesheet || tool.AllowedOperations.Length > 0 || tool.ExcludedOperations.Length > 0 || specification.Roles.Count > 0)
         {
 #pragma warning disable SKEXP0040
             var roles = AgentOperationRoles.ReadTokenRoles(accessToken);
+            var isManager = roles.Contains("Timesheet.Manager");
             parameters.OperationSelectionPredicate = context =>
-                IsAvailable(tool, context.Id.OrEmpty()) && specification.Roles.IsAllowed(context.Id, roles);
+                IsAvailable(tool, context.Id.OrEmpty()) && specification.Roles.IsAllowed(context.Id, roles) &&
+                (isTimesheet is false || AgentEmployeeSummaryPlugin.IsManagerOperation(context.Id) is false || isManager);
 #pragma warning restore SKEXP0040
         }
 

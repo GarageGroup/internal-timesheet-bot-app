@@ -17,8 +17,8 @@ public static class AgentTimesheetHtmlTest
         var snapshot = new AgentTimesheetSnapshot();
         snapshot.Remember([new("dateFrom", date), new("dateTo", date)],
             """{"timesheets":[{"date":"2026-01-01","projectName":"Personal","duration":5}]}""");
-        snapshot.RememberEmployee([new("userId", id), new("dateFrom", date), new("dateTo", date)],
-            """{"timesheets":[{"date":"2026-01-01","projectName":"Employee","duration":2}]}""");
+        snapshot.RememberEmployee([new("userIds", new[] { id }), new("dateFrom", date), new("dateTo", date)],
+            $$"""{"users":[{"userId":"{{id}}","timesheets":[{"date":"2026-01-01","projectName":"Employee","duration":2}]}]}""");
 
         var text = AgentTimesheetHtml.Restore(
             $"""<timesheets userId="{id}"><day date="{date}"></day></timesheets>""", snapshot);

@@ -23,10 +23,32 @@ internal sealed class AgentTimesheetSnapshot
 
     internal void RememberEmployee(IEnumerable<KeyValuePair<string, object?>>? arguments, string? resultJson)
     {
-        var userId = arguments?.FirstOrDefault(static pair => string.Equals(pair.Key, "userId", StringComparison.OrdinalIgnoreCase)).Value;
-        if (Guid.TryParse(userId?.ToString(), out var id))
+        if (string.IsNullOrWhiteSpace(resultJson))
         {
-            employees.GetOrAdd(id, static _ => new()).Remember(arguments, resultJson);
+            return;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(resultJson);
+            if (document.RootElement.ValueKind is not JsonValueKind.Object ||
+                document.RootElement.TryGetProperty("users", out var users) is false || users.ValueKind is not JsonValueKind.Array)
+            {
+                return;
+            }
+
+            foreach (var user in users.EnumerateArray())
+            {
+                if (user.ValueKind is JsonValueKind.Object && user.TryGetProperty("userId", out var key) &&
+                    key.ValueKind is JsonValueKind.String && key.TryGetGuid(out var id))
+                {
+                    employees.GetOrAdd(id, static _ => new()).Remember(arguments, user.GetRawText());
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return;
         }
     }
 

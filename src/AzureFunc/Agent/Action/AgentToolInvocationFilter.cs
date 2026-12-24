@@ -88,10 +88,13 @@ internal sealed class AgentToolInvocationFilter(
     internal static bool RequiresConfirmation(
         IReadOnlySet<string> noConfirmationFunctions, string? toolName, string functionName, bool scheduleConnected = false)
         =>
-        scheduleConnected && toolName is AgentScheduledRequestPlugin.PluginName
-            ? functionName is not AgentScheduledRequestPlugin.ListFunctionName
-            : noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
-              noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false;
+        toolName switch
+        {
+            AgentEmployeeSummaryPlugin.PluginName => functionName is not AgentEmployeeSummaryPlugin.FunctionName,
+            AgentScheduledRequestPlugin.PluginName when scheduleConnected => functionName is not AgentScheduledRequestPlugin.ListFunctionName,
+            _ => noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
+                noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false
+        };
 
     public async Task OnAutoFunctionInvocationAsync(
         AutoFunctionInvocationContext context, Func<AutoFunctionInvocationContext, Task> next)
@@ -149,11 +152,11 @@ internal sealed class AgentToolInvocationFilter(
 
             var resultText = context.Result.ToString();
             // The personal snapshot is keyed by date only. A colleague's entries must never replace the user's.
-            if (function.Name is "get-timesheets-by-user")
+            if (function.Name is "get-timesheets-by-users")
             {
                 Timesheets.RememberEmployee(context.Arguments, resultText);
             }
-            else if (function.Name is not "search-users")
+            else if (function.Name is not ("search-users" or "get-pto-requests" or AgentEmployeeSummaryPlugin.FunctionName))
             {
                 await entityCache.RememberAsync(telegramUserId, resultText, context.CancellationToken).ConfigureAwait(false);
                 Timesheets.Remember(context.Arguments, resultText);

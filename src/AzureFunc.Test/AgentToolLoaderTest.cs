@@ -14,7 +14,7 @@ using Xunit;
 
 namespace GarageGroup.Internal.Timesheet.Test;
 
-public static class AgentToolLoaderTest
+public static partial class AgentToolLoaderTest
 {
     private const string Specification =
         """
@@ -372,7 +372,7 @@ public static class AgentToolLoaderTest
     public static async Task LoadAsync_SharedSpecification_ExpectRolesCheckedForEveryUser()
     {
         var specification = Specification.Replace(
-            "\"operationId\": \"GetTimesheets\"", "\"operationId\": \"get-timesheets-by-user\", \"x-required-roles\": [\"Timesheet.Manager\"]");
+            "\"operationId\": \"GetTimesheets\"", "\"operationId\": \"get-timesheets-by-users\", \"x-required-roles\": [\"Timesheet.Manager\"]");
         var handler = new FakeHttpMessageHandler(_ => FakeHttpMessageHandler.Json(specification));
         var loader = new AgentToolLoader([CreateTool()], handler, new RoleTokenProvider(), NullLoggerFactory.Instance);
         var token = TestContext.Current.CancellationToken;
