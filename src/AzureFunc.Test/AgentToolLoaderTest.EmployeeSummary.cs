@@ -121,7 +121,7 @@ public static partial class AgentToolLoaderTest
                 ? """{"isSuccess":false,"requests":[]}"""
                 : $$"""
                   {"requests":[{"userId":"{{second}}","startDate":"2027-04-29","endDate":"2027-04-30",
-                    "type":"DayOff","durationType":"HalfDay","status":"Approved","isActive":true}]}
+                    "type":"DayOff","durationType":"HalfDay"}]}
                   """),
             "/timesheet/getTimesheetsByUsers" => FakeHttpMessageHandler.Json(scenario == "missing employee"
                 ? $$"""{"users":[{"userId":"{{second}}","timesheets":[]}]}"""
@@ -161,7 +161,11 @@ public static partial class AgentToolLoaderTest
         var users = root.GetProperty("employees");
         Assert.Equal(3.5m, users[0].GetProperty("timesheets")[0].GetProperty("hours").GetDecimal());
         Assert.Empty(users[1].GetProperty("timesheets").EnumerateArray());
-        Assert.Equal("HalfDay", users[1].GetProperty("absences")[0].GetProperty("durationType").GetString());
+        var absence = Assert.Single(users[1].GetProperty("absences").EnumerateArray());
+        Assert.Equal("HalfDay", absence.GetProperty("durationType").GetString());
+        Assert.False(absence.TryGetProperty("status", out _));
+        Assert.False(absence.TryGetProperty("isActive", out _));
+        Assert.False(absence.TryGetProperty("hasBeenApproved", out _));
         Assert.Equal(2, pages);
         var batch = Assert.Single(handler.Requests, static item => item.Uri.AbsolutePath.EndsWith("/getTimesheetsByUsers", StringComparison.Ordinal));
         using var body = JsonDocument.Parse(batch.Body);

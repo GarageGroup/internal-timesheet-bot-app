@@ -60,7 +60,7 @@ internal sealed partial class AgentEmployeeSummaryPlugin(KernelPlugin timesheet,
     }
 
     [KernelFunction(FunctionName)]
-    [Description("Collect all active employees, daily hours, leave requests and the Russian work calendar for a team report. " +
+    [Description("Collect all active employees, daily hours, active approved leave requests and the Russian work calendar for a team report. " +
         "Use once per period instead of per-user calls. Does not decide which days are missing.")]
     public async Task<string> GetAsync(
         Kernel kernel,
@@ -92,7 +92,7 @@ internal sealed partial class AgentEmployeeSummaryPlugin(KernelPlugin timesheet,
 
         var leave = await ReadAsync<LeavePage>(kernel, timesheet[Leave], Period(), cancellationToken).ConfigureAwait(false);
         if (leave.Requests is null || leave.Requests.Any(static item => item.UserId == Guid.Empty || item.StartDate == default ||
-            item.EndDate < item.StartDate || item.IsActive is null || item.Type is null || item.Status is null))
+            item.EndDate < item.StartDate || item.Type is null))
         {
             throw Incomplete(Leave);
         }
@@ -126,7 +126,7 @@ internal sealed partial class AgentEmployeeSummaryPlugin(KernelPlugin timesheet,
                     }),
                 absences = requests[user.UserId].Select(static item => new
                 {
-                    item.StartDate, item.EndDate, item.Type, item.Status, item.IsActive, item.DurationType, item.DurationDays
+                    item.StartDate, item.EndDate, item.Type, item.DurationType, item.DurationDays
                 })
             })
         }, JsonSerializerOptions.Web);

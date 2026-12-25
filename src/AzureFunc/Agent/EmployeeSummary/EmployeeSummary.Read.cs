@@ -124,5 +124,5 @@ partial class AgentEmployeeSummaryPlugin
     private sealed record LeavePage(Request[]? Requests);
 
     private sealed record Request(
-        Guid UserId, DateOnly StartDate, DateOnly EndDate, string? Type, string? Status, bool? IsActive, string? DurationType, decimal? DurationDays);
+        Guid UserId, DateOnly StartDate, DateOnly EndDate, string? Type, string? DurationType, decimal? DurationDays);
 }
