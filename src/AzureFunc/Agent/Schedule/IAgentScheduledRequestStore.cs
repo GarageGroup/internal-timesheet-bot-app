@@ -7,15 +7,15 @@ namespace GarageGroup.Internal.Timesheet;
 
 internal interface IAgentScheduledRequestStore
 {
-    internal const int MaxRequestCount = 10;
-
-    internal const string RequestLimitError =
-        "The user already has 10 scheduled requests. Delete one before creating another.";
+    internal static string RequestLimitError(int maxCount)
+        =>
+        $"The limit is {maxCount} scheduled requests. Delete a request before creating another.";
 
     ValueTask<IReadOnlyList<AgentScheduledRequest>> GetAsync(long telegramUserId, CancellationToken cancellationToken);
 
     // Adds a request atomically with respect to the per-user limit.
-    ValueTask AddAsync(AgentScheduledRequest request, CancellationToken cancellationToken);
+    ValueTask AddAsync(
+        AgentScheduledRequest request, CancellationToken cancellationToken, int maxCount = AgentMessageOption.DefaultMaxScheduledRequestCount);
 
     ValueTask<bool> DeleteAsync(long telegramUserId, string requestId, CancellationToken cancellationToken);
 

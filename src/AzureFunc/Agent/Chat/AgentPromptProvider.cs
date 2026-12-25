@@ -28,6 +28,14 @@ internal sealed class AgentPromptProvider(
         =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, RelativePath));
 
+    internal static string ApplyLimits(string template, AgentMessageOption limits)
+        =>
+        template
+            .Replace("{{MaxScheduledRequestLength}}", limits.MaxScheduledRequestLength.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{{MaxScheduledRequestCount}}", limits.MaxScheduledRequestCount.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{{MaxRuleLength}}", limits.MaxRuleLength.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("{{MaxRuleCount}}", limits.MaxRuleCount.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
     public async ValueTask<string> BuildAsync(string locale, CancellationToken cancellationToken)
     {
         var template = await source.GetTemplateAsync(cancellationToken).ConfigureAwait(false);

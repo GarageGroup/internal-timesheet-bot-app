@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -18,13 +19,50 @@ internal sealed class AgentTimesheetSnapshot
 
     private readonly Dictionary<DateOnly, List<AgentTimesheetSnapshotEntry>> days = [];
 
+    private readonly ConcurrentDictionary<Guid, AgentTimesheetSnapshot> employees = new();
+
+    internal void RememberEmployee(IEnumerable<KeyValuePair<string, object?>>? arguments, string? resultJson)
+    {
+        if (string.IsNullOrWhiteSpace(resultJson))
+        {
+            return;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(resultJson);
+            if (document.RootElement.ValueKind is not JsonValueKind.Object ||
+                document.RootElement.TryGetProperty("users", out var users) is false || users.ValueKind is not JsonValueKind.Array)
+            {
+                return;
+            }
+
+            foreach (var user in users.EnumerateArray())
+            {
+                if (user.ValueKind is JsonValueKind.Object && user.TryGetProperty("userId", out var key) &&
+                    key.ValueKind is JsonValueKind.String && key.TryGetGuid(out var id))
+                {
+                    employees.GetOrAdd(id, static _ => new()).Remember(arguments, user.GetRawText());
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+    }
+
+    internal AgentTimesheetSnapshot? ForEmployee(string userId)
+        =>
+        Guid.TryParse(userId, out var id) && employees.TryGetValue(id, out var snapshot) ? snapshot : null;
+
     internal bool IsEmpty
     {
         get
         {
             lock (days)
             {
-                return days.Count is 0;
+                return days.Count is 0 && employees.IsEmpty;
             }
         }
     }

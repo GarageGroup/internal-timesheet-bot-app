@@ -45,9 +45,23 @@ public static class AgentUserRuleTest
         var store = new InMemoryAgentUserRuleStore();
 
         _ = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => InvokeAsync(store, AgentUserRulePlugin.SaveFunctionName, "rule", new string('a', AgentUserRulePlugin.MaxRuleLength + 1)));
+            () => InvokeAsync(store, AgentUserRulePlugin.SaveFunctionName, "rule", new string('a', AgentMessageOption.DefaultMaxRuleLength + 1)));
 
         Assert.Empty(store.Rules);
+    }
+
+    [Fact]
+    public static async Task Save_CustomLimits_ExpectLengthAndCountEnforced()
+    {
+        var store = new InMemoryAgentUserRuleStore();
+        var plugin = new AgentUserRulePlugin(store, UserId, TimeProvider.System, 4, 1);
+        var token = TestContext.Current.CancellationToken;
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => plugin.SaveAsync("12345", token));
+        _ = await plugin.SaveAsync("1234", token);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => plugin.SaveAsync("abcd", token));
+
+        Assert.Equal("1234", Assert.Single(store.Rules).Item2.Text);
     }
 
     [Fact]
@@ -55,7 +69,7 @@ public static class AgentUserRuleTest
     {
         var store = new InMemoryAgentUserRuleStore();
         store.Rules.AddRange(
-            Enumerable.Range(0, AgentUserRulePlugin.MaxRuleCount).Select(index => (UserId, new AgentUserRule($"id{index}", $"Rule {index}", Now))));
+            Enumerable.Range(0, AgentMessageOption.DefaultMaxRuleCount).Select(index => (UserId, new AgentUserRule($"id{index}", $"Rule {index}", Now))));
 
         // The rules of another user do not count
         store.Rules.Add((UserId + 1, new("other", "Other", Now)));
@@ -63,7 +77,7 @@ public static class AgentUserRuleTest
         _ = await Assert.ThrowsAsync<InvalidOperationException>(
             () => InvokeAsync(store, AgentUserRulePlugin.SaveFunctionName, "rule", "One more"));
 
-        Assert.Equal(AgentUserRulePlugin.MaxRuleCount + 1, store.Rules.Count);
+        Assert.Equal(AgentMessageOption.DefaultMaxRuleCount + 1, store.Rules.Count);
     }
 
     [Fact]

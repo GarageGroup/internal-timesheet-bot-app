@@ -30,6 +30,24 @@ for variable in "${required[@]}"; do
   [[ -n "${!variable:-}" ]] || { echo "Missing $variable" >&2; exit 1; }
 done
 
+# An unset GitHub variable leaves an existing Azure override untouched.
+message_settings=()
+add_message_limit() {
+  local name="$1" key="$2" value="${!1:-}"
+  [[ -n "$value" ]] || return 0
+  if [[ ! "$value" =~ ^[1-9][0-9]{0,9}$ ]] || (( value > 2147483647 )); then
+    echo "$name must be a positive 32-bit integer" >&2
+    exit 1
+  fi
+  message_settings+=("Agent__Message__${key}=$value")
+}
+
+add_message_limit AGENT_MAX_TEXT_LENGTH MaxTextLength
+add_message_limit AGENT_MAX_SCHEDULED_REQUEST_LENGTH MaxScheduledRequestLength
+add_message_limit AGENT_MAX_SCHEDULED_REQUEST_COUNT MaxScheduledRequestCount
+add_message_limit AGENT_MAX_RULE_LENGTH MaxRuleLength
+add_message_limit AGENT_MAX_RULE_COUNT MaxRuleCount
+
 storage_key="$(az storage account keys list \
   --resource-group "$AZURE_RESOURCE_GROUP_NAME" \
   --account-name "$STORAGE_ACCOUNT_NAME" \
@@ -53,6 +71,7 @@ shared_apim_address="https://${APIM_SERVICE_NAME}.azure-api.net"
 timesheet_api_path="${TIMESHEET_API_PATH#/}"
 
 agent_settings=(
+  "${message_settings[@]}"
   "Agent__Foundry__ProjectEndpoint=$FOUNDRY_PROJECT_ENDPOINT"
   "Agent__Foundry__ModelId=$FOUNDRY_CHAT_DEPLOYMENT_NAME"
   "Agent__Foundry__ManagedIdentityClientId=$AGENT_MANAGED_IDENTITY_CLIENT_ID"
@@ -103,7 +122,7 @@ add_operations ExcludedOperations "${TIMESHEET_EXCLUDED_OPERATIONS:-sign-in-user
 
 # Only these operations are executed right away. Every other operation, including one added to the API later,
 # is executed after the user presses the Confirm button.
-add_operations NoConfirmationOperations "${TIMESHEET_NO_CONFIRMATION_OPERATIONS:-get-periods get-tags get-timesheets get-projects search-projects get-profile get-subscriptions update-profile}"
+add_operations NoConfirmationOperations "${TIMESHEET_NO_CONFIRMATION_OPERATIONS:-get-periods get-tags get-timesheets search-users get-timesheets-by-users get-pto-requests get-projects search-projects get-profile get-subscriptions update-profile}"
 
 # After these operations the bot reads the user settings (the language) from Dataverse again.
 add_operations UserSettingsOperations "${TIMESHEET_USER_SETTINGS_OPERATIONS:-update-profile}"

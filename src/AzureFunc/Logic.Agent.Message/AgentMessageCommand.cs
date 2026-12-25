@@ -133,6 +133,12 @@ internal sealed class AgentMessageCommand(IAgentVoiceFileApi voiceFileApi, Agent
         {
             return await SendFailureAsync(context, localizer[MessageTooLong], cancellationToken).ConfigureAwait(false);
         }
+        catch (AgentChatException exception) when (exception.FailureCode is AgentChatFailureCode.IncompleteResponse)
+        {
+            CultureMiddleware.Invalidate(input.TelegramChatId);
+
+            return await SendFailureAsync(context, localizer[IncompleteResponse], cancellationToken).ConfigureAwait(false);
+        }
         catch (AgentVoiceFileTooLargeException)
         {
             var failure = string.IsNullOrWhiteSpace(input.ImageFileId) ? VoiceTooLarge : ImageTooLarge;

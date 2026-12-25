@@ -25,7 +25,8 @@ internal sealed class InMemoryAgentScheduledRequestStore : IAgentScheduledReques
         }
     }
 
-    public ValueTask AddAsync(AgentScheduledRequest request, CancellationToken cancellationToken)
+    public ValueTask AddAsync(
+        AgentScheduledRequest request, CancellationToken cancellationToken, int maxCount = AgentMessageOption.DefaultMaxScheduledRequestCount)
     {
         if (AgentScheduledRequest.IsValidId(request.Id) is false)
         {
@@ -40,9 +41,9 @@ internal sealed class InMemoryAgentScheduledRequestStore : IAgentScheduledReques
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
-            if (requests.Keys.Count(key => key.UserId == request.TelegramUserId) >= IAgentScheduledRequestStore.MaxRequestCount)
+            if (requests.Keys.Count(key => key.UserId == request.TelegramUserId) >= maxCount)
             {
-                throw new InvalidOperationException(IAgentScheduledRequestStore.RequestLimitError);
+                throw new InvalidOperationException(IAgentScheduledRequestStore.RequestLimitError(maxCount));
             }
 
             requests.Add((request.TelegramUserId, request.Id), WithNewVersion(request));

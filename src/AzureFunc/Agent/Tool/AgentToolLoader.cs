@@ -82,6 +82,11 @@ internal sealed class AgentToolLoader : IAgentToolLoader
                 }
             }
 
+            if (AgentEmployeeSummaryPlugin.TryCreate(plugins, tools) is { } summary)
+            {
+                plugins.Add(summary);
+            }
+
             return new(plugins, resources);
         }
         catch
@@ -143,14 +148,19 @@ internal sealed class AgentToolLoader : IAgentToolLoader
 #pragma warning restore SKEXP0040
         }
 
-        if (tool.AllowedOperations.Length > 0 || tool.ExcludedOperations.Length > 0)
+        var isTimesheet = tool.Name is "Timesheet";
+        if (isTimesheet || tool.AllowedOperations.Length > 0 || tool.ExcludedOperations.Length > 0 || specification.Roles.Count > 0)
         {
 #pragma warning disable SKEXP0040
-            parameters.OperationSelectionPredicate = context => IsAvailable(tool, context.Id.OrEmpty());
+            var roles = AgentOperationRoles.ReadTokenRoles(accessToken);
+            var isManager = roles.Contains("Timesheet.Manager");
+            parameters.OperationSelectionPredicate = context =>
+                IsAvailable(tool, context.Id.OrEmpty()) && specification.Roles.IsAllowed(context.Id, roles) &&
+                (isTimesheet is false || AgentEmployeeSummaryPlugin.IsManagerOperation(context.Id) is false || isManager);
 #pragma warning restore SKEXP0040
         }
 
-        using var stream = new MemoryStream(specification, writable: false);
+        using var stream = new MemoryStream(specification.Content, writable: false);
         return await OpenApiKernelPluginFactory.CreateFromOpenApiAsync(tool.Name, stream, parameters, cancellationToken).ConfigureAwait(false);
     }
 
@@ -198,12 +208,12 @@ internal sealed class AgentToolLoader : IAgentToolLoader
         tool.ExcludedOperations.Contains(operation, StringComparer.OrdinalIgnoreCase) is false &&
         (tool.AllowedOperations.Length is 0 || tool.AllowedOperations.Contains(operation, StringComparer.OrdinalIgnoreCase));
 
-    private async ValueTask<byte[]> GetSpecificationAsync(AgentToolOption tool, CancellationToken cancellationToken)
+    private async ValueTask<CachedSpecification> GetSpecificationAsync(AgentToolOption tool, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
         if (specifications.TryGetValue(tool.Name, out var cached) && cached.ExpiresAt > now)
         {
-            return cached.Content;
+            return cached;
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, tool.Url);
@@ -216,9 +226,10 @@ internal sealed class AgentToolLoader : IAgentToolLoader
         _ = response.EnsureSuccessStatusCode();
 
         var content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        specifications[tool.Name] = new(content, now.Add(SpecificationTtl));
+        var specification = new CachedSpecification(content, AgentOperationRoles.Parse(content), now.Add(SpecificationTtl));
+        specifications[tool.Name] = specification;
 
-        return content;
+        return specification;
     }
 
     private static void Authorize(HttpRequestHeaders headers, AgentToolOption tool, string? accessToken)
@@ -235,5 +246,5 @@ internal sealed class AgentToolLoader : IAgentToolLoader
         }
     }
 
-    private sealed record class CachedSpecification(byte[] Content, DateTimeOffset ExpiresAt);
+    private sealed record class CachedSpecification(byte[] Content, AgentOperationRoles Roles, DateTimeOffset ExpiresAt);
 }

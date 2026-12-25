@@ -19,9 +19,24 @@ partial class AgentTimesheetHtml
         return RestoreSummaries(restored, snapshot);
     }
 
-    private static string RestoreBlock(Match block, AgentTimesheetSnapshot snapshot)
+    [GeneratedRegex(@"\buserId\s*=\s*""(?<id>[^""]*)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EmployeeRegex();
+
+    private static AgentTimesheetSnapshot? SelectSnapshot(AgentTimesheetSnapshot root, string attributes)
+    {
+        var match = EmployeeRegex().Match(attributes);
+
+        return match.Success ? root.ForEmployee(match.Groups["id"].Value) : root;
+    }
+
+    private static string RestoreBlock(Match block, AgentTimesheetSnapshot root)
     {
         var attributes = block.Groups["attributes"].Value;
+        if (SelectSnapshot(root, attributes) is not { } snapshot)
+        {
+            return string.Empty;
+        }
+
         if (PartialRegex().IsMatch(attributes))
         {
             return block.Value;

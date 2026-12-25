@@ -1,8 +1,11 @@
 using System;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.SemanticKernel;
@@ -11,7 +14,7 @@ using Xunit;
 
 namespace GarageGroup.Internal.Timesheet.Test;
 
-public static class AgentToolLoaderTest
+public static partial class AgentToolLoaderTest
 {
     private const string Specification =
         """
@@ -364,6 +367,48 @@ public static class AgentToolLoaderTest
         FakeHttpMessageHandler handler, FakeAgentUserTokenProvider tokenProvider, AgentToolOption tool)
         =>
         new([tool], handler, tokenProvider, NullLoggerFactory.Instance);
+
+    [Fact]
+    public static async Task LoadAsync_SharedSpecification_ExpectRolesCheckedForEveryUser()
+    {
+        var specification = Specification.Replace(
+            "\"operationId\": \"GetTimesheets\"", "\"operationId\": \"get-timesheets-by-users\", \"x-required-roles\": [\"Timesheet.Manager\"]");
+        var handler = new FakeHttpMessageHandler(_ => FakeHttpMessageHandler.Json(specification));
+        var loader = new AgentToolLoader([CreateTool()], handler, new RoleTokenProvider(), NullLoggerFactory.Instance);
+        var token = TestContext.Current.CancellationToken;
+
+        await using var manager = await loader.LoadAsync(User, token);
+        await using var employee = await loader.LoadAsync(new(16, 16), token);
+
+        Assert.Equal(2, Assert.Single(manager.Plugins).Count());
+        Assert.Equal("CreateTimesheet", Assert.Single(Assert.Single(employee.Plugins)).Name);
+        Assert.Single(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("opaque")]
+    [InlineData("a.@@.b")]
+    [InlineData("a.e30.b")]
+    public static void IsAllowed_MissingOrInvalidRoles_ExpectOnlyPublicOperations(string? token)
+    {
+        var specification = AgentOperationRoles.Parse("""{"paths":{"/test":{"post":{"operationId":"restricted","x-required-roles":["Timesheet.Manager"]}}}}"""u8.ToArray());
+        var roles = AgentOperationRoles.ReadTokenRoles(token);
+
+        Assert.False(specification.IsAllowed("restricted", roles));
+        Assert.True(specification.IsAllowed("ordinary", roles));
+    }
+
+    private sealed class RoleTokenProvider : IAgentUserTokenProvider
+    {
+        public ValueTask<string?> GetAccessTokenAsync(
+            AgentUserContext user, string audience, CancellationToken cancellationToken)
+        {
+            var payload = user == User ? """{"roles":["Other","Timesheet.Manager"]}""" : """{"roles":["Other"]}""";
+
+            return new("header." + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(payload)) + ".signature");
+        }
+    }
 
     private static AgentToolOption CreateTool()
         =>

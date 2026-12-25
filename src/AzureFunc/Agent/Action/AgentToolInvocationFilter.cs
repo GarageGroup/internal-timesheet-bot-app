@@ -76,6 +76,8 @@ internal sealed class AgentToolInvocationFilter(
     // True when a function that changes the user settings has been executed in this turn
     public bool UserSettingsChanged { get; private set; }
 
+    public bool CanContinue { get; private set; } = true;
+
     internal const string AnyFunction = "*";
 
     internal static string GetKey(string? toolName, string functionName)
@@ -86,13 +88,37 @@ internal sealed class AgentToolInvocationFilter(
     internal static bool RequiresConfirmation(
         IReadOnlySet<string> noConfirmationFunctions, string? toolName, string functionName, bool scheduleConnected = false)
         =>
-        scheduleConnected && toolName is AgentScheduledRequestPlugin.PluginName
-            ? functionName is not AgentScheduledRequestPlugin.ListFunctionName
-            : noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
-              noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false;
+        toolName switch
+        {
+            AgentEmployeeSummaryPlugin.PluginName => functionName is not AgentEmployeeSummaryPlugin.FunctionName,
+            AgentScheduledRequestPlugin.PluginName when scheduleConnected => functionName is not AgentScheduledRequestPlugin.ListFunctionName,
+            _ => noConfirmationFunctions.Contains(GetKey(toolName, functionName)) is false &&
+                noConfirmationFunctions.Contains(GetKey(toolName, AnyFunction)) is false
+        };
 
     public async Task OnAutoFunctionInvocationAsync(
         AutoFunctionInvocationContext context, Func<AutoFunctionInvocationContext, Task> next)
+    {
+        var function = context.Function;
+        var requiresConfirmation = RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name, schedule is not null);
+        var isRead = requiresConfirmation is false &&
+            userSettingsFunctions.Contains(GetKey(function.PluginName, function.Name)) is false;
+        CanContinue &= isRead;
+
+        try
+        {
+            await InvokeAsync(context, next, requiresConfirmation).ConfigureAwait(false);
+            logger.LogInformation("Agent tool {Tool}.{Function} handled, immediate read: {Read}", function.PluginName, function.Name, isRead);
+        }
+        catch (Exception)
+        {
+            logger.LogWarning("Agent tool {Tool}.{Function} failed", function.PluginName, function.Name);
+            throw;
+        }
+    }
+
+    private async Task InvokeAsync(
+        AutoFunctionInvocationContext context, Func<AutoFunctionInvocationContext, Task> next, bool requiresConfirmation)
     {
         var function = context.Function;
 
@@ -101,7 +127,7 @@ internal sealed class AgentToolInvocationFilter(
             NormalizeArguments(function.Metadata.Parameters, modelArguments);
         }
 
-        if (RequiresConfirmation(noConfirmationFunctions, function.PluginName, function.Name, schedule is not null) is false)
+        if (requiresConfirmation is false)
         {
             if (LimitTop(context) is KernelArguments limitedArguments)
             {
@@ -125,13 +151,21 @@ internal sealed class AgentToolInvocationFilter(
             }
 
             var resultText = context.Result.ToString();
-            await entityCache.RememberAsync(telegramUserId, resultText, context.CancellationToken).ConfigureAwait(false);
+            // The personal snapshot is keyed by date only. A colleague's entries must never replace the user's.
+            if (function.Name is "get-timesheets-by-users")
+            {
+                Timesheets.RememberEmployee(context.Arguments, resultText);
+            }
+            else if (function.Name is not ("search-users" or "get-pto-requests" or AgentEmployeeSummaryPlugin.FunctionName))
+            {
+                await entityCache.RememberAsync(telegramUserId, resultText, context.CancellationToken).ConfigureAwait(false);
+                Timesheets.Remember(context.Arguments, resultText);
+            }
 
             if (IsEmptyProjectSearch(function, resultText))
             {
                 context.Result = new(function, await AddUserProjectsAsync(context, resultText).ConfigureAwait(false));
             }
-            Timesheets.Remember(context.Arguments, resultText);
 
             UserSettingsChanged |= userSettingsFunctions.Contains(GetKey(function.PluginName, function.Name));
 
