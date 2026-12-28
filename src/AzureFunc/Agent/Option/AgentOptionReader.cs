@@ -35,6 +35,7 @@ internal static partial class AgentOptionReader
                 ScheduledRequestTableName = ReadScheduledRequestTableName(section["Storage:ScheduledRequestTableName"])
             },
             Tools = tools,
+            Yandex = ReadYandexConnect(section.GetSection("Yandex")),
             SignIn = signIn,
             Voice = ReadVoice(section.GetSection("Voice")),
             Prompt = ReadPrompt(section.GetSection("Prompt")),

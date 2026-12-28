@@ -39,6 +39,15 @@ partial class Application
         .With(
             "rules", UseAgentUserRulesCommand())
         .With(
+            "wiki", Dependency.From<IChatCommand<WikiReadCommandIn, Unit>>(
+                static serviceProvider => new WikiReadCommand(serviceProvider.GetRequiredService<YandexConnectService>(),
+                    serviceProvider.GetRequiredService<YandexConnectRuntime>().Store,
+                    serviceProvider.GetRequiredService<AgentOption>().Yandex)))
+        .With(
+            "wikiconnect", Dependency.From<IChatCommand<YandexConnectCommandIn, Unit>>(
+                static serviceProvider => new YandexConnectCommand(serviceProvider.GetRequiredService<AgentOption>().Yandex,
+                    serviceProvider.GetRequiredService<YandexConnectRuntime>().Store)))
+        .With(
             UseAgentToolActionCommand())
         .With(
             UseAgentMessageCommand())

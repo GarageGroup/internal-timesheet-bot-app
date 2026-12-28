@@ -12,6 +12,8 @@ internal sealed record class AgentOption
 
     public AgentToolOption[] Tools { get; init; } = [];
 
+    public YandexConnectOption? Yandex { get; init; }
+
     // Null when user sign-in is not configured
     public AgentSignInOption? SignIn { get; init; }
 

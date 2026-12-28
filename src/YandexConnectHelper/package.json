@@ -1,0 +1,45 @@
+{
+  "name": "timesheet-yandex-connect",
+  "version": "0.2.0",
+  "description": "Connect a federated Yandex account to the Timesheet bot pilot",
+  "author": "GarageGroup",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "test": "node --test",
+    "package:windows": "electron-builder --win",
+    "package:mac": "electron-builder --mac",
+    "ticket": "node issue-ticket.cjs"
+  },
+  "dependencies": {
+    "@microsoft/dev-tunnels-connections": "1.3.82",
+    "@microsoft/dev-tunnels-management": "1.3.82",
+    "@microsoft/dev-tunnels-ssh": "3.12.42",
+    "@microsoft/dev-tunnels-ssh-tcp": "3.12.42",
+    "vscode-jsonrpc": "4.0.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.garagegroup.timesheet.wikiconnect",
+    "productName": "Timesheet Connect Yandex",
+    "npmRebuild": false,
+    "files": ["main.cjs", "automatic.cjs", "enrollment.cjs", "messages.cjs", "package.json"],
+    "beforePack": "./require-trust-key.cjs",
+    "afterPack": "./check-packaged-helper.cjs",
+    "extraResources": [{ "from": "trust-key.pem", "to": "trust-key.pem" }],
+    "protocols": [{ "name": "Timesheet Connect Yandex", "schemes": ["timesheet-wiki-connect"] }],
+    "fileAssociations": [
+      {
+        "ext": "wikiconnect",
+        "name": "Timesheet Yandex enrollment",
+        "role": "Viewer"
+      }
+    ],
+    "win": { "target": "nsis" },
+    "nsis": { "perMachine": false },
+    "mac": { "target": "dmg", "category": "public.app-category.business" }
+  }
+}

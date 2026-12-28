@@ -22,4 +22,24 @@
   <data name="UserRulesHint" xml:space="preserve"><value>Чтобы добавить или удалить правило, просто напишите об этом в чат. Удалить все правила — команда /rules_clear</value></data>
   <data name="UserRulesEmpty" xml:space="preserve"><value>У вас нет сохранённых правил. Чтобы добавить правило, напишите, что нужно запомнить, например: «Запомни: для встречи Weekly Sync списывай время на проект Internal с комментарием #Sync».</value></data>
   <data name="UserRulesCleared" xml:space="preserve"><value>Все ваши правила удалены.</value></data>
+  <data name="WikiPilotUnavailable" xml:space="preserve">
+    <value>Вики доступна участникам пилота в личном чате с ботом.</value>
+  </data>
+  <data name="WikiPilotUsage" xml:space="preserve">
+    <value>Отправьте /wiki и адрес страницы без домена, например /wiki team/project/page.</value>
+  </data>
+  <data name="WikiPilotReconnect" xml:space="preserve">
+    <value>Нужно восстановить вход в Вики. Обратитесь к ответственному за пилот.</value>
+  </data>
+  <data name="WikiPilotPageUnavailable" xml:space="preserve">
+    <value>Страница Вики недоступна или у вас нет прав на её просмотр.</value>
+  </data>
+  <data name="WikiPilotFailed" xml:space="preserve">
+    <value>Не удалось прочитать страницу Вики. Попробуйте позже.</value>
+  </data>
+  <data name="YandexConnectButton" xml:space="preserve"><value>Подключить Яндекс</value></data>
+  <data name="YandexConnectPrompt" xml:space="preserve"><value>Нажмите «Подключить Яндекс» на компьютере с установленной программой и войдите под рабочей учётной записью.</value></data>
+  <data name="YandexConnectBrowser" xml:space="preserve"><value>Откройте установленную программу «Подключить Яндекс» и войдите под рабочей учётной записью.</value></data>
+  <data name="YandexConnectFinished" xml:space="preserve"><value>Яндекс подключён. Команда /wiki доступна в этом чате.</value></data>
+  <data name="YandexConnectFailed" xml:space="preserve"><value>Не удалось подключить Яндекс. Отправьте /wikiconnect и попробуйте войти снова под рабочей учётной записью.</value></data>
 </root>

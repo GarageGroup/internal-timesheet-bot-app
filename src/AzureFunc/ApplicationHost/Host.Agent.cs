@@ -45,9 +45,28 @@ partial class ApplicationHost
             services.GetRequiredService<IAgentScheduledRequestRunner>(),
             TimeProvider.System,
             services.GetRequiredService<ILogger<AgentScheduledRequestDispatcher>>()))
+        .AddSingleton(ResolveYandexConnectRuntime)
+        .AddSingleton(static serviceProvider => new YandexConnectService(
+            serviceProvider.GetRequiredService<AgentOption>().Yandex,
+            serviceProvider.GetRequiredService<ILogger<YandexConnectService>>(),
+            serviceProvider.GetRequiredService<YandexConnectRuntime>().Store))
         .AddSingleton(ResolveAgentChatFeature)
         .AddSingleton(ResolveAgentServiceHealthPing)
         .AddSingleton(ResolveAgentChatModelHealthPing);
+
+    private static YandexConnectRuntime ResolveYandexConnectRuntime(IServiceProvider serviceProvider)
+    {
+        var option = serviceProvider.GetRequiredService<AgentOption>();
+        if (option.Yandex?.Connect is not { } connect)
+        {
+            return new(null);
+        }
+
+        var encryptionKey = option.SignIn?.TokenEncryptionKey ?? throw new InvalidOperationException(
+            "Agent:SignIn:TokenEncryptionKey must be configured when Agent:Yandex:Connect is enabled.");
+        return new(new YandexConnectStore(connect, new TableClient(option.Storage.ConnectionString, YandexConnectStore.TableName),
+            new AesGcmAgentTokenProtector(encryptionKey)));
+    }
 
     private static IAgentScheduledRequestStore ResolveAgentScheduledRequestStore(IServiceProvider serviceProvider)
     {
