@@ -30,18 +30,19 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
         }
 
         var profile = YandexConnectStore.GetProfileName(YandexConnectStore.GetUserId(session));
-        var home = store.GetHome(id);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var remaining = session.GetDateTimeOffset("Expires")!.Value - DateTimeOffset.UtcNow;
         limit.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
         var stop = limit.Token;
-        var activateStarted = false;
         var connected = false;
         DirectoryInfo? browserDirectory = null;
+        DirectoryInfo? profileHome = null;
 
         try
         {
             browserDirectory = Directory.CreateTempSubdirectory("timesheet-yandex-browser-");
+            profileHome = YandexProfileFiles.CreateHome();
+            var home = profileHome.FullName;
             await YandexEnrollmentCli.PrepareAsync(yandex.YcExecutable, profile, home, browserDirectory.FullName, stop).ConfigureAwait(false);
 
             var finished = await AuthorizeAsync(id, profile, home, browserDirectory.FullName, stop).ConfigureAwait(false);
@@ -60,13 +61,20 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
                 throw new InvalidOperationException("The enrolled account did not return a Yandex identity.");
             }
 
+            var files = YandexProfileFiles.Collect(home);
+            if (files.Count is 0)
+            {
+                throw new InvalidOperationException("The Yandex CLI did not create profile files.");
+            }
+
             finished["CloudUid"] = identity.CloudUid;
             if (identity.Username is { Length: > 0 } username)
             {
                 finished["Username"] = username;
             }
 
-            activateStarted = true;
+            // The profile files leave the temporary home only in this encrypted form.
+            store.SetSensitive(finished, "Credentials", YandexProfileFiles.Pack(files));
             await store.ActivateAsync(finished, stop).ConfigureAwait(false);
             connected = true;
         }
@@ -84,11 +92,6 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
                     latest["Status"] = YandexConnectStore.Failed;
                     _ = await store.UpdateAsync(latest, cleanup.Token).ConfigureAwait(false);
                 }
-                if (activateStarted is false && OperatingSystem.IsLinux() && Directory.Exists(home))
-                {
-                    // This is the generated, unverified attempt directory, never the existing profile.
-                    Directory.Delete(home, recursive: true);
-                }
             }
             catch (Exception cleanupError)
             {
@@ -97,14 +100,8 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
         }
         finally
         {
-            try
-            {
-                browserDirectory?.Delete(recursive: true);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning("Yandex enrollment browser files could not be removed ({FailureType})", exception.GetType().Name);
-            }
+            DeleteDirectory(browserDirectory, "browser files");
+            DeleteDirectory(profileHome, "profile files");
         }
 
         using var notify = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -118,6 +115,19 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
         catch (Exception exception)
         {
             logger.LogWarning("Yandex enrollment notification failed ({FailureType})", exception.GetType().Name);
+        }
+    }
+
+    private void DeleteDirectory(DirectoryInfo? directory, string files)
+    {
+        try
+        {
+            directory?.Delete(recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The enrollment is finished either way; the next worker start cleans the temporary directory.
+            logger.LogWarning("Yandex enrollment {Files} could not be removed ({FailureType})", files, exception.GetType().Name);
         }
     }
 

@@ -10,7 +10,7 @@ namespace GarageGroup.Internal.Timesheet;
 
 internal sealed partial class YandexCliTokenProvider(string executable) : IDisposable
 {
-    // Both profiles share the CLI's configuration directory.
+    // The CLI invocations are serialized within the worker process.
     private readonly SemaphoreSlim cliLock = new(1);
 
     internal async Task<string?> GetAsync(string profile, CancellationToken cancellationToken, string? credentialHome = null)

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
+using Azure.Data.Tables;
 using GarageGroup.Infra.Telegram.Bot;
 using ModelContextProtocol.Protocol;
 using Xunit;
@@ -60,6 +63,74 @@ public static class YandexConnectServiceTest
     public static void GetProfileName_TelegramUser_ExpectGeneratedProfileName(long userId, string expected)
     {
         Assert.Equal(expected, YandexConnectStore.GetProfileName(userId));
+    }
+
+    [Fact]
+    public static void CheckConnection_NoConnection_ExpectReconnect()
+    {
+        Assert.Equal(YandexConnectStatus.Reconnect, YandexConnectService.CheckConnection(null));
+    }
+
+    [Theory]
+    [InlineData("test-a", null)]
+    [InlineData("test-a", "")]
+    public static void CheckConnection_MissingCredentials_ExpectReconnect(string? cloudUid, string? credentials)
+    {
+        var connection = new YandexConnection(cloudUid, credentials);
+
+        Assert.Equal(YandexConnectStatus.Reconnect, YandexConnectService.CheckConnection(connection));
+    }
+
+    [Theory]
+    [InlineData("test-a", "packed-credentials")]
+    [InlineData(null, "packed-credentials")]
+    public static void CheckConnection_StoredCredentials_ExpectSuccess(string? cloudUid, string credentials)
+    {
+        var connection = new YandexConnection(cloudUid, credentials);
+
+        Assert.Equal(YandexConnectStatus.Success, YandexConnectService.CheckConnection(connection));
+    }
+
+    [Fact]
+    public static void Credentials_ProtectedForSender_ExpectRoundTripAndRejectionOfForeignValues()
+    {
+        var protector = new AesGcmAgentTokenProtector(Enumerable.Range(1, 32).Select(static value => (byte)value).ToArray());
+        var credentials = YandexProfileFiles.Pack(
+            new Dictionary<string, byte[]>
+            {
+                ["config.yaml"] = "profile: tg-11"u8.ToArray(),
+                ["credentials/tg-11"] = "refresh-token"u8.ToArray()
+            });
+
+        var protectedValue = protector.Protect(credentials, 15);
+
+        Assert.DoesNotContain("refresh-token", protectedValue);
+        Assert.Equal(credentials, protector.Unprotect(protectedValue, 15));
+        Assert.Null(protector.Unprotect(protectedValue, 16));
+    }
+
+    [Fact]
+    public static void SessionCredentials_ProtectedValue_ExpectRoundTripAndClear()
+    {
+        var store = new YandexConnectStore(
+            new(new Uri("https://connect.example.test"), "federation-id"),
+            new TableClient("UseDevelopmentStorage=true", "TimesheetBotYandexConnect"),
+            new AesGcmAgentTokenProtector(Enumerable.Range(1, 32).Select(static value => (byte)value).ToArray()));
+
+        var credentials = YandexProfileFiles.Pack(new Dictionary<string, byte[]> { ["config.yaml"] = "profile: tg-11"u8.ToArray() });
+        var session = new TableEntity("YandexConnect", "session") { ["UserId"] = 15L };
+
+        store.SetSensitive(session, "Credentials", credentials);
+
+        Assert.DoesNotContain("profile", session.GetString("Credentials"));
+        Assert.Equal(credentials, store.GetSensitive(session, "Credentials"));
+
+        // The same protected value does not belong to another Telegram sender.
+        var foreign = new TableEntity("YandexConnect", "foreign") { ["UserId"] = 16L, ["Credentials"] = session.GetString("Credentials") };
+        Assert.Null(store.GetSensitive(foreign, "Credentials"));
+
+        YandexConnectStore.ClearSensitive(session);
+        Assert.Null(session.GetString("Credentials"));
     }
 
     [Theory]

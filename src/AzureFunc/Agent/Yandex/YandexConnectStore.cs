@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -12,7 +11,8 @@ namespace GarageGroup.Internal.Timesheet;
 
 internal sealed record class YandexConnectRuntime(YandexConnectStore? Store);
 
-internal sealed record class YandexConnection(string Home, string? CloudUid);
+// The active connection of a Telegram sender: the Yandex identity and the packed, protected CLI profile files.
+internal sealed record class YandexConnection(string? CloudUid, string? Credentials);
 
 internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClient table, IAgentTokenProtector protector)
 {
@@ -25,6 +25,7 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
     internal const string Connected = "connected";
     internal const string Failed = "failed";
     private const string Partition = "YandexConnect";
+    private const int SaveAttempts = 3;
 
     internal YandexConnectEndpoint Option => option;
 
@@ -71,19 +72,54 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
         }
     }
 
+    // The active row "user-<TelegramId>" keeps the Yandex identity (cloud_uid and username) that the Wiki current-user
+    // endpoint returned when the user connected, and the CLI profile files encrypted for that Telegram sender.
     internal async Task<YandexConnection?> GetConnectionAsync(long userId, CancellationToken cancellationToken)
     {
         var row = await ReadAsync(ConnectionKey(userId), cancellationToken).ConfigureAwait(false);
-        var id = row?.GetString("HomeId");
-        return IsId(id) is false ? null : new(GetHome(id!), row!.GetString("CloudUid"));
+        if (row is null)
+        {
+            return null;
+        }
+
+        var credentials = row.GetString("Credentials") is { } value ? protector.Unprotect(value, userId) : null;
+        return new(row.GetString("CloudUid"), credentials);
     }
 
-    internal string GetHome(string id)
-        => IsId(id) ? Path.Combine(option.CredentialDirectory, id) : throw new ArgumentException("Invalid enrollment ID.", nameof(id));
+    // The CLI can refresh its profile while it issues an IAM token. The refreshed files are saved with optimistic
+    // concurrency: after a conflict the row is read again and the new value is applied on top of it, so parallel
+    // requests never revert each other's fields.
+    internal async Task<bool> SaveCredentialsAsync(long userId, string credentials, CancellationToken cancellationToken)
+    {
+        try
+        {
+            for (var attempt = 0; attempt < SaveAttempts; attempt++)
+            {
+                var row = await ReadAsync(ConnectionKey(userId), cancellationToken).ConfigureAwait(false);
+                if (row is null)
+                {
+                    return false;
+                }
+
+                row["Credentials"] = protector.Protect(credentials, userId);
+                row["UpdatedAt"] = DateTimeOffset.UtcNow;
+                if (await UpdateAsync(row, cancellationToken).ConfigureAwait(false))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (RequestFailedException)
+        {
+            // The refreshed profile is not critical: the issued token still works and the next read retries the save.
+        }
+
+        return false;
+    }
 
     internal async Task ActivateAsync(TableEntity session, CancellationToken cancellationToken)
     {
-        var active = new TableEntity(Partition, ConnectionKey(GetUserId(session))) { ["HomeId"] = session.RowKey };
+        var active = new TableEntity(Partition, ConnectionKey(GetUserId(session)));
         if (session.GetString("CloudUid") is { Length: > 0 } cloudUid)
         {
             active["CloudUid"] = cloudUid;
@@ -94,6 +130,13 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
             active["Username"] = username;
         }
 
+        if (session.GetString("Credentials") is { } credentials)
+        {
+            // The value is already protected for the same Telegram sender.
+            active["Credentials"] = credentials;
+        }
+
+        active["UpdatedAt"] = DateTimeOffset.UtcNow;
         ClearSensitive(session);
         session["Status"] = Connected;
         _ = await table.SubmitTransactionAsync(
@@ -111,6 +154,7 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
     {
         _ = row.Remove("Authorization");
         _ = row.Remove("Callback");
+        _ = row.Remove("Credentials");
     }
 
     internal static bool IsLive(TableEntity? row)
@@ -131,7 +175,5 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
         => IsLive(row) && IsId(secret) && row!.GetString("HelperHash") is { } expected &&
             CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(Hash(secret!)));
 
-    // The active row "user-<TelegramId>" keeps the enrollment home ID and the Yandex identity (cloud_uid and
-    // username) that the Wiki current-user endpoint returned when the user connected.
     private static string ConnectionKey(long userId) => "user-" + userId.ToString(CultureInfo.InvariantCulture);
 }

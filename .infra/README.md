@@ -283,13 +283,15 @@ Yandex connection в корневом README). Все переменные ни�
 | `YANDEX_WIKI_PAGE_READ_TOOL` | Имя MCP-инструмента чтения Wiki-страницы |
 | `YANDEX_CONNECT_PUBLIC_ORIGIN` | HTTPS-origin Function App для launch URL хелпера |
 | `YANDEX_CONNECT_FEDERATION_ID` | ID существующей SAML-федерации Яндекса |
-| `YANDEX_CONNECT_CREDENTIAL_DIRECTORY` | Приватный абсолютный каталог учётных данных на персистентном хранилище воркера |
 
 Переменных на отдельных сотрудников нет: сопоставление Telegram-пользователя и аккаунта Яндекса выполняется
-автоматически. При первом `/wikiconnect` бот сам создаёт профиль `yc` с именем `tg-<Telegram ID>`, а после
-входа сохраняет `identity.cloud_uid` (и `username`) из ответа `/v1/users/me` в строку `user-<Telegram ID>`
-таблицы `TimesheetBotYandexConnect` и при каждом чтении `/wiki` сверяет `cloud_uid` токена с сохранённым
-значением.
+автоматически. При первом `/wikiconnect` бот сам создаёт профиль `yc` с именем `tg-<Telegram ID>` во временной
+папке воркера, а после входа сохраняет файлы профиля (refresh-токен и DPoP-ключи) зашифрованными ключом
+`Agent:SignIn:TokenEncryptionKey` вместе с `identity.cloud_uid` (и `username`) из ответа `/v1/users/me`
+в строку `user-<Telegram ID>` таблицы `TimesheetBotYandexConnect`. При каждом чтении `/wiki` бот восстанавливает
+профиль во временную папку, получает IAM-токен, при изменении сохраняет файлы профиля обратно в таблицу
+и сверяет `cloud_uid` токена с сохранённым значением. Постоянный каталог учётных данных на воркере
+не нужен: использовавшуюся переменную `YANDEX_CONNECT_CREDENTIAL_DIRECTORY` можно удалить из Environment.
 
 При пустом `YANDEX_ORGANIZATION_ID` скрипт удаляет из Function App все ранее выставленные настройки
 `Agent__Yandex__*` (включая устаревшие `Agent__Yandex__Users__*` прежних релизов), поэтому отключение

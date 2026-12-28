@@ -40,13 +40,7 @@ internal static partial class AgentOptionReader
             throw new InvalidOperationException($"{section.Path}:PublicOrigin must be an HTTPS origin.");
         }
 
-        var directory = RequireYandexValue(section, "CredentialDirectory", allowWhitespace: true);
-        if (Path.IsPathFullyQualified(directory) is false)
-        {
-            throw new InvalidOperationException($"{section.Path}:CredentialDirectory must be an absolute path on durable storage.");
-        }
-
-        return new(uri, RequireYandexValue(section, "FederationId"), directory);
+        return new(uri, RequireYandexValue(section, "FederationId"));
     }
 
     private static string RequireYandexValue(IConfigurationSection section, string name, bool allowWhitespace = false)

@@ -9,4 +9,4 @@ internal sealed record class YandexConnectOption(string OrganizationId, string Y
 
 internal sealed record class WikiReadOption(string PageReadTool);
 
-internal sealed record class YandexConnectEndpoint(Uri PublicOrigin, string FederationId, string CredentialDirectory);
+internal sealed record class YandexConnectEndpoint(Uri PublicOrigin, string FederationId);

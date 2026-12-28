@@ -184,7 +184,7 @@ fi
 # in the Yandex connection section of the root README.
 if [[ -n "${YANDEX_ORGANIZATION_ID:-}" ]]; then
   for variable in YANDEX_YC_EXECUTABLE YANDEX_WIKI_PAGE_READ_TOOL YANDEX_CONNECT_PUBLIC_ORIGIN \
-    YANDEX_CONNECT_FEDERATION_ID YANDEX_CONNECT_CREDENTIAL_DIRECTORY; do
+    YANDEX_CONNECT_FEDERATION_ID; do
     [[ -n "${!variable:-}" ]] || { echo "Missing $variable: it is required when YANDEX_ORGANIZATION_ID is set" >&2; exit 1; }
   done
 
@@ -194,7 +194,6 @@ if [[ -n "${YANDEX_ORGANIZATION_ID:-}" ]]; then
     "Agent__Yandex__Wiki__PageReadTool=$YANDEX_WIKI_PAGE_READ_TOOL"
     "Agent__Yandex__Connect__PublicOrigin=$YANDEX_CONNECT_PUBLIC_ORIGIN"
     "Agent__Yandex__Connect__FederationId=$YANDEX_CONNECT_FEDERATION_ID"
-    "Agent__Yandex__Connect__CredentialDirectory=$YANDEX_CONNECT_CREDENTIAL_DIRECTORY"
   )
 fi
 

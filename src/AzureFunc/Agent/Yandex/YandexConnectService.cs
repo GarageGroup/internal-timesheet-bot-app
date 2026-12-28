@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -42,71 +43,118 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
 
         try
         {
-            var connection = connections is null ? null : await connections.GetConnectionAsync(senderId, requestToken).ConfigureAwait(false);
-            if (connection is null)
-            {
-                // No active binding yet: the command offers the Connect Yandex button instead.
-                return new(YandexConnectStatus.Reconnect);
-            }
-
-            var token = await tokens.GetAsync(YandexConnectStore.GetProfileName(senderId), requestToken, connection.Home).ConfigureAwait(false);
-            if (token is null)
+            // The pilot can run without the connect endpoint: no sender has an active connection then.
+            if (connections is not { } store)
             {
                 return new(YandexConnectStatus.Reconnect);
             }
 
-            using var httpClient = new HttpClient(httpHandler, disposeHandler: false);
-            var identity = await ReadIdentityAsync(httpClient, option, token, requestToken).ConfigureAwait(false);
-            if (identity.Status is not YandexConnectStatus.Success)
-            {
-                return new(identity.Status);
-            }
-
-            if (identity.Matches(connection.CloudUid) is false)
+            var connection = await store.GetConnectionAsync(senderId, requestToken).ConfigureAwait(false);
+            if (CheckConnection(connection) is not YandexConnectStatus.Success)
             {
                 return new(YandexConnectStatus.Reconnect);
             }
 
-            var transport = new HttpClientTransport(
-                new()
+            var stored = YandexProfileFiles.Unpack(connection!.Credentials!);
+            if (stored is null)
+            {
+                return new(YandexConnectStatus.Reconnect);
+            }
+
+            var profileHome = YandexProfileFiles.CreateHome();
+            try
+            {
+                var home = profileHome.FullName;
+                YandexProfileFiles.Write(home, stored);
+
+                var token = await tokens.GetAsync(YandexConnectStore.GetProfileName(senderId), requestToken, home).ConfigureAwait(false);
+                if (token is null)
                 {
-                    Endpoint = McpEndpoint,
-                    Name = "Yandex Wiki",
-                    TransportMode = HttpTransportMode.StreamableHttp,
-                    AdditionalHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    return new(YandexConnectStatus.Reconnect);
+                }
+
+                // The CLI can refresh the profile while it issues the token: keep the stored copy current.
+                var latest = YandexProfileFiles.Collect(home);
+                if (YandexProfileFiles.SameFiles(stored, latest) is false &&
+                    await store.SaveCredentialsAsync(senderId, YandexProfileFiles.Pack(latest), requestToken).ConfigureAwait(false) is false)
+                {
+                    logger.LogWarning("Refreshed Yandex profile credentials could not be saved.");
+                }
+
+                using var httpClient = new HttpClient(httpHandler, disposeHandler: false);
+                var identity = await ReadIdentityAsync(httpClient, option, token, requestToken).ConfigureAwait(false);
+                if (identity.Status is not YandexConnectStatus.Success)
+                {
+                    return new(identity.Status);
+                }
+
+                if (identity.Matches(connection.CloudUid) is false)
+                {
+                    return new(YandexConnectStatus.Reconnect);
+                }
+
+                var transport = new HttpClientTransport(
+                    new()
                     {
-                        ["Authorization"] = "Bearer " + token,
-                        ["X-Cloud-Org-Id"] = option.OrganizationId
-                    }
-                },
-                httpClient,
-                ownsHttpClient: false);
+                        Endpoint = McpEndpoint,
+                        Name = "Yandex Wiki",
+                        TransportMode = HttpTransportMode.StreamableHttp,
+                        AdditionalHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            ["Authorization"] = "Bearer " + token,
+                            ["X-Cloud-Org-Id"] = option.OrganizationId
+                        }
+                    },
+                    httpClient,
+                    ownsHttpClient: false);
 
-            await using var client = await McpClient.CreateAsync(transport, cancellationToken: requestToken).ConfigureAwait(false);
-            var tools = await client.ListToolsAsync(cancellationToken: requestToken).ConfigureAwait(false);
-            var tool = tools.FirstOrDefault(tool => IsPageReadTool(option.Wiki.PageReadTool, tool.ProtocolTool));
-            if (tool is null || tool.JsonSchema.ValueKind is not JsonValueKind.Object ||
-                tool.JsonSchema.TryGetProperty("properties", out var properties) is false ||
-                properties.ValueKind is not JsonValueKind.Object || properties.TryGetProperty("slug", out _) is false)
-            {
-                return new(YandexConnectStatus.Failed);
+                await using var client = await McpClient.CreateAsync(transport, cancellationToken: requestToken).ConfigureAwait(false);
+                var tools = await client.ListToolsAsync(cancellationToken: requestToken).ConfigureAwait(false);
+                var tool = tools.FirstOrDefault(tool => IsPageReadTool(option.Wiki.PageReadTool, tool.ProtocolTool));
+                if (tool is null || tool.JsonSchema.ValueKind is not JsonValueKind.Object ||
+                    tool.JsonSchema.TryGetProperty("properties", out var properties) is false ||
+                    properties.ValueKind is not JsonValueKind.Object || properties.TryGetProperty("slug", out _) is false)
+                {
+                    return new(YandexConnectStatus.Failed);
+                }
+
+                var arguments = new Dictionary<string, object?> { ["slug"] = slug };
+                if (properties.TryGetProperty("fields", out _))
+                {
+                    arguments["fields"] = "content";
+                }
+
+                var result = await tool.CallAsync(arguments, cancellationToken: requestToken).ConfigureAwait(false);
+                var page = GetPageText(result);
+                return page is null ? new(YandexConnectStatus.PageUnavailable) : new(YandexConnectStatus.Success, page);
             }
-
-            var arguments = new Dictionary<string, object?> { ["slug"] = slug };
-            if (properties.TryGetProperty("fields", out _))
+            finally
             {
-                arguments["fields"] = "content";
+                DeleteProfileHome(profileHome);
             }
-
-            var result = await tool.CallAsync(arguments, cancellationToken: requestToken).ConfigureAwait(false);
-            var page = GetPageText(result);
-            return page is null ? new(YandexConnectStatus.PageUnavailable) : new(YandexConnectStatus.Success, page);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || cancellationToken.IsCancellationRequested is false)
         {
             // HTTP and CLI diagnostics can contain bearer tokens or private page details.
             logger.LogWarning("A Wiki pilot read failed ({FailureType})", exception.GetType().Name);
             return new(YandexConnectStatus.Failed);
+        }
+    }
+
+    // A connected sender must have stored profile files: without them the CLI cannot issue an IAM token.
+    internal static YandexConnectStatus CheckConnection(YandexConnection? connection)
+        => connection?.Credentials is { Length: > 0 } ? YandexConnectStatus.Success : YandexConnectStatus.Reconnect;
+
+    private void DeleteProfileHome(DirectoryInfo home)
+    {
+        try
+        {
+            home.Delete(recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The files stay in a private temporary directory that the worker removes on its next start.
+            logger.LogWarning("Yandex profile files could not be removed ({FailureType})", exception.GetType().Name);
         }
     }
 
