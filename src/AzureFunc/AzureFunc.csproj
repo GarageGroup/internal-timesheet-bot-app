@@ -45,6 +45,8 @@
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.OpenApi" Version="1.82.0" />
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="PrimeFuncPack.DependencyRegistry" Version="2.2.0" />
+    <!-- A direct reference overrides the vulnerable transitive YamlDotNet 17.0.1 (NU1903, GHSA-r5w3-c3gf-w53h)
+         that comes from GarageGroup.Infra.HealthCheck.Handler 1.0.0. -->
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 

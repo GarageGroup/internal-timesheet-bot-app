@@ -179,30 +179,90 @@ if [[ -n "${PRODUCTION_CALENDAR_PATH:-}" ]]; then
   done
 fi
 
-# Operation lists are stored as indexed settings, so a shorter or removed list would leave stale entries behind.
-# Tool settings that are not part of the new configuration are deleted before the new ones are applied.
-existing_tool_settings="$(az functionapp config appsettings list \
-  --resource-group "$AZURE_RESOURCE_GROUP_NAME" \
-  --name "$FUNCTION_APP_NAME" \
-  --query "[?starts_with(name, 'Agent__Tools__')].name" \
-  --output tsv \
-  --only-show-errors)"
-stale_tool_settings=()
-for name in $existing_tool_settings; do
-  is_current=false
-  for setting in "${agent_settings[@]}"; do
-    [[ "${setting%%=*}" == "$name" ]] && { is_current=true; break; }
+# The Yandex connection pilot is optional: an environment without YANDEX_ORGANIZATION_ID has no Yandex access,
+# and the settings of a previously enabled pilot are deleted below. The settings themselves are listed
+# in the Yandex connection section of the root README.
+if [[ -n "${YANDEX_ORGANIZATION_ID:-}" ]]; then
+  for variable in YANDEX_YC_EXECUTABLE YANDEX_WIKI_PAGE_READ_TOOL YANDEX_CONNECT_PUBLIC_ORIGIN \
+    YANDEX_CONNECT_FEDERATION_ID YANDEX_CONNECT_CREDENTIAL_DIRECTORY; do
+    [[ -n "${!variable:-}" ]] || { echo "Missing $variable: it is required when YANDEX_ORGANIZATION_ID is set" >&2; exit 1; }
   done
-  [[ "$is_current" == true ]] || stale_tool_settings+=("$name")
-done
-if [[ "${#stale_tool_settings[@]}" -gt 0 ]]; then
-  az functionapp config appsettings delete \
+
+  agent_settings+=(
+    "Agent__Yandex__OrganizationId=$YANDEX_ORGANIZATION_ID"
+    "Agent__Yandex__YcExecutable=$YANDEX_YC_EXECUTABLE"
+    "Agent__Yandex__Wiki__PageReadTool=$YANDEX_WIKI_PAGE_READ_TOOL"
+    "Agent__Yandex__Connect__PublicOrigin=$YANDEX_CONNECT_PUBLIC_ORIGIN"
+    "Agent__Yandex__Connect__FederationId=$YANDEX_CONNECT_FEDERATION_ID"
+    "Agent__Yandex__Connect__CredentialDirectory=$YANDEX_CONNECT_CREDENTIAL_DIRECTORY"
+  )
+
+  # An enabled pilot without enrolled users is meaningless, and every user needs all three values: the Telegram
+  # sender ID, the profile name in the yc CLI store and the Yandex Cloud user ID the identity is checked against.
+  # The loop reads consecutive indices and stops at the first index with no user variables at all.
+  yandex_user_index=0
+  while true; do
+    user_id_variable="YANDEX_USER_${yandex_user_index}_TELEGRAM_ID"
+    user_profile_variable="YANDEX_USER_${yandex_user_index}_PROFILE"
+    user_cloud_id_variable="YANDEX_USER_${yandex_user_index}_CLOUD_USER_ID"
+    user_id="${!user_id_variable:-}"
+    user_profile="${!user_profile_variable:-}"
+    user_cloud_id="${!user_cloud_id_variable:-}"
+
+    [[ -n "$user_id" || -n "$user_profile" || -n "$user_cloud_id" ]] || break
+
+    [[ -n "$user_id" ]] ||
+      { echo "Missing $user_id_variable: it is required when $user_profile_variable or $user_cloud_id_variable is set" >&2; exit 1; }
+    [[ -n "$user_profile" ]] ||
+      { echo "Missing $user_profile_variable: it is required when $user_id_variable is set" >&2; exit 1; }
+    [[ -n "$user_cloud_id" ]] ||
+      { echo "Missing $user_cloud_id_variable: it is required when $user_id_variable is set" >&2; exit 1; }
+
+    agent_settings+=(
+      "Agent__Yandex__Users__${yandex_user_index}__TelegramUserId=$user_id"
+      "Agent__Yandex__Users__${yandex_user_index}__Profile=$user_profile"
+      "Agent__Yandex__Users__${yandex_user_index}__CloudUserId=$user_cloud_id"
+    )
+    yandex_user_index=$((yandex_user_index + 1))
+  done
+
+  [[ "$yandex_user_index" -gt 0 ]] ||
+    { echo 'Missing YANDEX_USER_0_TELEGRAM_ID: at least one user is required when YANDEX_ORGANIZATION_ID is set' >&2; exit 1; }
+fi
+
+# Indexed settings (operation lists, Yandex users) leave stale entries behind when a list becomes shorter
+# or is removed. Settings with the given prefix that are not part of the new configuration are deleted before
+# the new ones are applied. For the Yandex prefix this also removes every Yandex setting of a previously
+# enabled pilot when YANDEX_ORGANIZATION_ID is not set: disabling the pilot is unsetting the variables
+# and running a release.
+delete_stale_settings() {
+  local prefix="$1" existing stale_names name setting is_current
+  existing="$(az functionapp config appsettings list \
     --resource-group "$AZURE_RESOURCE_GROUP_NAME" \
     --name "$FUNCTION_APP_NAME" \
-    --setting-names "${stale_tool_settings[@]}" \
-    --output none \
-    --only-show-errors
-fi
+    --query "[?starts_with(name, '$prefix')].name" \
+    --output tsv \
+    --only-show-errors)"
+  stale_names=()
+  for name in $existing; do
+    is_current=false
+    for setting in "${agent_settings[@]}"; do
+      [[ "${setting%%=*}" == "$name" ]] && { is_current=true; break; }
+    done
+    [[ "$is_current" == true ]] || stale_names+=("$name")
+  done
+  if [[ "${#stale_names[@]}" -gt 0 ]]; then
+    az functionapp config appsettings delete \
+      --resource-group "$AZURE_RESOURCE_GROUP_NAME" \
+      --name "$FUNCTION_APP_NAME" \
+      --setting-names "${stale_names[@]}" \
+      --output none \
+      --only-show-errors
+  fi
+}
+
+delete_stale_settings 'Agent__Tools__'
+delete_stale_settings 'Agent__Yandex__'
 
 telegram_subscription_url="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$AZURE_RESOURCE_GROUP_NAME/providers/Microsoft.ApiManagement/service/$BOT_APIM_SERVICE_NAME/subscriptions/TelegramApiSubscription/listSecrets?api-version=2024-05-01"
 telegram_api_key="$(az rest --method POST --url "$telegram_subscription_url" --query primaryKey --output tsv --only-show-errors)"

@@ -270,6 +270,34 @@ shared dependencies. Для уже существующей Function App её ф
 
 Лимиты AGENT_MAX_* задаются положительными целыми числами в GitHub Environment. При первом внедрении выберите Settings, Code и Prompt в Install бота. Для последующих изменений достаточно Settings. При публикации релиза настройки также применяются через update-function-app-settings.sh. Пустая или отсутствующая переменная сохраняет существующее значение в Azure. Для возврата к исходному лимиту укажите его явно. Длина считается в единицах UTF-16 после нормализации текста.
 
+#### Подключение Яндекс (пилот Test)
+
+Пилот Яндекс-подключения включается переменной `YANDEX_ORGANIZATION_ID` в GitHub Environment; скрипт настроек
+проставляет соответствующие настройки `Agent__Yandex__*` (полный список настроек и их смысл — секция
+Yandex connection в корневом README). Все переменные ниже — обычные variables, не secrets.
+
+| Имя | Назначение |
+| --- | --- |
+| `YANDEX_ORGANIZATION_ID` | ID организации Yandex Cloud. Пусто или не задано — пилот выключен |
+| `YANDEX_YC_EXECUTABLE` | Абсолютный путь к `yc` на воркере Linux Function App |
+| `YANDEX_WIKI_PAGE_READ_TOOL` | Имя MCP-инструмента чтения Wiki-страницы |
+| `YANDEX_CONNECT_PUBLIC_ORIGIN` | HTTPS-origin Function App для launch URL хелпера |
+| `YANDEX_CONNECT_FEDERATION_ID` | ID существующей SAML-федерации Яндекса |
+| `YANDEX_CONNECT_CREDENTIAL_DIRECTORY` | Приватный абсолютный каталог учётных данных на персистентном хранилище воркера |
+| `YANDEX_USER_<i>_TELEGRAM_ID` | Telegram sender ID пользователя пилота |
+| `YANDEX_USER_<i>_PROFILE` | Имя профиля пользователя в CLI-хранилище `yc` |
+| `YANDEX_USER_<i>_CLOUD_USER_ID` | `identity.cloud_uid` пользователя, по которому проверяется личность |
+
+Индексы пользователей идут подряд с 0; если индекс задан, обязательны все три переменные, иначе шаг настроек
+завершается ошибкой `Missing YANDEX_USER_<i>_...`. Пилот без пользователей (нет `YANDEX_USER_0_*`) тоже
+ошибка: включённый пилот без пользователей бессмысленен. При пустом `YANDEX_ORGANIZATION_ID` скрипт удаляет
+из Function App все ранее выставленные настройки `Agent__Yandex__*`, поэтому отключение пилота — очистить
+переменные в Environment и выкатить релиз.
+
+`publish.yml` и `deploy.yml` передают в скрипт настроек все variables выбранного Environment автоматически,
+поэтому любые `YANDEX_USER_<i>_*` подхватываются без правок workflow. `install.yml` перечисляет переменные
+явно и передаёт индексы 0 и 1.
+
 #### Системный промпт
 
 Промпт агента хранится в коде: `src/AzureFunc/Prompts/AgentSystem.md`. При каждой выкатке (`install.yml`,
