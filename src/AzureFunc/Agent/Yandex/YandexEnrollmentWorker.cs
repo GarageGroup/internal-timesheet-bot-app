@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Net.Http;
 using System.Resources;
 using System.Threading;
@@ -30,7 +29,7 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
             return;
         }
 
-        var user = yandex.Users.FirstOrDefault(x => x.TelegramUserId == YandexConnectStore.GetUserId(session));
+        var profile = YandexConnectStore.GetProfileName(YandexConnectStore.GetUserId(session));
         var home = store.GetHome(id);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var remaining = session.GetDateTimeOffset("Expires")!.Value - DateTimeOffset.UtcNow;
@@ -42,21 +41,29 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
 
         try
         {
-            if (user is null)
-            {
-                throw new InvalidOperationException("The Telegram user is no longer enabled for Yandex.");
-            }
             browserDirectory = Directory.CreateTempSubdirectory("timesheet-yandex-browser-");
-            await YandexEnrollmentCli.PrepareAsync(yandex.YcExecutable, user.Profile, home, browserDirectory.FullName, stop).ConfigureAwait(false);
+            await YandexEnrollmentCli.PrepareAsync(yandex.YcExecutable, profile, home, browserDirectory.FullName, stop).ConfigureAwait(false);
 
-            var finished = await AuthorizeAsync(id, user, home, browserDirectory.FullName, stop).ConfigureAwait(false);
-            await YandexEnrollmentCli.InitializeDpopAsync(yandex.YcExecutable, user.Profile, home, stop).ConfigureAwait(false);
+            var finished = await AuthorizeAsync(id, profile, home, browserDirectory.FullName, stop).ConfigureAwait(false);
+            await YandexEnrollmentCli.InitializeDpopAsync(yandex.YcExecutable, profile, home, stop).ConfigureAwait(false);
             using var provider = new YandexCliTokenProvider(yandex.YcExecutable);
-            var token = await provider.GetAsync(user.Profile, stop, home).ConfigureAwait(false);
+            var token = await provider.GetAsync(profile, stop, home).ConfigureAwait(false);
             using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-            if (token is null || await YandexConnectService.VerifyIdentityAsync(http, yandex, user, token, stop).ConfigureAwait(false) != YandexConnectStatus.Success)
+            if (token is null)
             {
-                throw new InvalidOperationException("The enrolled account did not match the Yandex user.");
+                throw new InvalidOperationException("The Yandex CLI did not return a token.");
+            }
+
+            var identity = await YandexConnectService.ReadIdentityAsync(http, yandex, token, stop).ConfigureAwait(false);
+            if (identity.Status is not YandexConnectStatus.Success || identity.CloudUid is not { Length: > 0 })
+            {
+                throw new InvalidOperationException("The enrolled account did not return a Yandex identity.");
+            }
+
+            finished["CloudUid"] = identity.CloudUid;
+            if (identity.Username is { Length: > 0 } username)
+            {
+                finished["Username"] = username;
             }
 
             activateStarted = true;
@@ -114,10 +121,10 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
         }
     }
 
-    private async Task<TableEntity> AuthorizeAsync(string id, YandexConnectUser user, string home, string browserDirectory, CancellationToken cancellationToken)
+    private async Task<TableEntity> AuthorizeAsync(string id, string profile, string home, string browserDirectory, CancellationToken cancellationToken)
     {
         using var stopCli = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var initialization = YandexEnrollmentCli.SignInAsync(yandex.YcExecutable, user.Profile, store.Option.FederationId, home, browserDirectory, stopCli.Token);
+        var initialization = YandexEnrollmentCli.SignInAsync(yandex.YcExecutable, profile, store.Option.FederationId, home, browserDirectory, stopCli.Token);
         try
         {
             var file = Path.Combine(browserDirectory, "authorization");

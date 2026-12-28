@@ -196,41 +196,9 @@ if [[ -n "${YANDEX_ORGANIZATION_ID:-}" ]]; then
     "Agent__Yandex__Connect__FederationId=$YANDEX_CONNECT_FEDERATION_ID"
     "Agent__Yandex__Connect__CredentialDirectory=$YANDEX_CONNECT_CREDENTIAL_DIRECTORY"
   )
-
-  # An enabled pilot without enrolled users is meaningless, and every user needs all three values: the Telegram
-  # sender ID, the profile name in the yc CLI store and the Yandex Cloud user ID the identity is checked against.
-  # The loop reads consecutive indices and stops at the first index with no user variables at all.
-  yandex_user_index=0
-  while true; do
-    user_id_variable="YANDEX_USER_${yandex_user_index}_TELEGRAM_ID"
-    user_profile_variable="YANDEX_USER_${yandex_user_index}_PROFILE"
-    user_cloud_id_variable="YANDEX_USER_${yandex_user_index}_CLOUD_USER_ID"
-    user_id="${!user_id_variable:-}"
-    user_profile="${!user_profile_variable:-}"
-    user_cloud_id="${!user_cloud_id_variable:-}"
-
-    [[ -n "$user_id" || -n "$user_profile" || -n "$user_cloud_id" ]] || break
-
-    [[ -n "$user_id" ]] ||
-      { echo "Missing $user_id_variable: it is required when $user_profile_variable or $user_cloud_id_variable is set" >&2; exit 1; }
-    [[ -n "$user_profile" ]] ||
-      { echo "Missing $user_profile_variable: it is required when $user_id_variable is set" >&2; exit 1; }
-    [[ -n "$user_cloud_id" ]] ||
-      { echo "Missing $user_cloud_id_variable: it is required when $user_id_variable is set" >&2; exit 1; }
-
-    agent_settings+=(
-      "Agent__Yandex__Users__${yandex_user_index}__TelegramUserId=$user_id"
-      "Agent__Yandex__Users__${yandex_user_index}__Profile=$user_profile"
-      "Agent__Yandex__Users__${yandex_user_index}__CloudUserId=$user_cloud_id"
-    )
-    yandex_user_index=$((yandex_user_index + 1))
-  done
-
-  [[ "$yandex_user_index" -gt 0 ]] ||
-    { echo 'Missing YANDEX_USER_0_TELEGRAM_ID: at least one user is required when YANDEX_ORGANIZATION_ID is set' >&2; exit 1; }
 fi
 
-# Indexed settings (operation lists, Yandex users) leave stale entries behind when a list becomes shorter
+# Indexed settings (operation lists) leave stale entries behind when a list becomes shorter
 # or is removed. Settings with the given prefix that are not part of the new configuration are deleted before
 # the new ones are applied. For the Yandex prefix this also removes every Yandex setting of a previously
 # enabled pilot when YANDEX_ORGANIZATION_ID is not set: disabling the pilot is unsetting the variables

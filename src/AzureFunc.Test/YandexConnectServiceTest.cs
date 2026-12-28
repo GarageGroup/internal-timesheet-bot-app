@@ -8,47 +8,104 @@ namespace GarageGroup.Internal.Timesheet.Test;
 
 public static class YandexConnectServiceTest
 {
-    private static readonly YandexConnectOption Option = new(
-        "test-org", "test-yc", new WikiReadOption("read-page"),
-        [new(11, "wiki-a", "test-a"), new(22, "wiki-b", "test-b")]);
+    private static readonly YandexConnectOption Option = new("test-org", "test-yc", new WikiReadOption("read-page"));
 
     [Theory]
-    [InlineData(11, "wiki-a")]
-    [InlineData(22, "wiki-b")]
-    public static void FindUser_EnrolledPrivateSender_ExpectBoundProfile(long senderId, string profile)
+    [InlineData(11)]
+    [InlineData(33)]
+    public static void FindSenderId_AnyPrivateChatSender_ExpectSenderId(long senderId)
     {
         var update = CreateUpdate(senderId, BotChatType.Private);
 
-        Assert.Equal(profile, YandexConnectService.FindUser(Option, update)?.Profile);
+        Assert.Equal(senderId, YandexConnectService.FindSenderId(Option, update));
     }
 
     [Theory]
-    [InlineData(33, BotChatType.Private)]
     [InlineData(11, BotChatType.Group)]
     [InlineData(22, BotChatType.Supergroup)]
-    public static void FindUser_UnlinkedSenderOrGroupChat_ExpectNoProfile(long senderId, BotChatType chatType)
+    public static void FindSenderId_GroupChat_ExpectNoSender(long senderId, BotChatType chatType)
     {
         var update = CreateUpdate(senderId, chatType);
 
-        Assert.Null(YandexConnectService.FindUser(Option, update));
+        Assert.Null(YandexConnectService.FindSenderId(Option, update));
     }
 
     [Fact]
-    public static void FindUser_MissingMessageSender_ExpectNoProfile()
+    public static void FindSenderId_BotSender_ExpectNoSender()
+    {
+        var update = CreateUpdate(11, BotChatType.Private, isBot: true);
+
+        Assert.Null(YandexConnectService.FindSenderId(Option, update));
+    }
+
+    [Fact]
+    public static void FindSenderId_MissingMessageSender_ExpectNoSender()
     {
         var update = CreateUpdate(11, BotChatType.Private, includeSender: false);
 
-        Assert.Null(YandexConnectService.FindUser(Option, update));
+        Assert.Null(YandexConnectService.FindSenderId(Option, update));
+    }
+
+    [Fact]
+    public static void FindSenderId_DisabledPilot_ExpectNoSender()
+    {
+        var update = CreateUpdate(11, BotChatType.Private);
+
+        Assert.Null(YandexConnectService.FindSenderId(null, update));
+    }
+
+    [Theory]
+    [InlineData(11, "tg-11")]
+    [InlineData(123456789, "tg-123456789")]
+    public static void GetProfileName_TelegramUser_ExpectGeneratedProfileName(long userId, string expected)
+    {
+        Assert.Equal(expected, YandexConnectStore.GetProfileName(userId));
+    }
+
+    [Theory]
+    [InlineData("""{"identity":{"cloud_uid":"test-a"},"username":"user-a"}""", "test-a", "user-a")]
+    [InlineData("""{"identity":{"cloud_uid":"test-b"}}""", "test-b", null)]
+    public static void ParseIdentity_CurrentUserResponse_ExpectCloudUidAndUsername(string json, string? cloudUid, string? username)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        var identity = YandexConnectService.ParseIdentity(document.RootElement);
+        Assert.Equal(cloudUid, identity.CloudUid);
+        Assert.Equal(username, identity.Username);
+    }
+
+    [Theory]
+    [InlineData("""{"identity":{}}""")]
+    [InlineData("""{"identity":{"cloud_uid":null}}""")]
+    [InlineData("""{"identity":{"cloud_uid":""}}""")]
+    [InlineData("""{"identity":{"uid":"test-a"}}""")]
+    [InlineData("""{"username":"user-a"}""")]
+    [InlineData("""{"error":"denied"}""")]
+    public static void ParseIdentity_MissingCloudUid_ExpectNoCloudUid(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        var identity = YandexConnectService.ParseIdentity(document.RootElement);
+        Assert.Null(identity.CloudUid);
     }
 
     [Theory]
     [InlineData("test-a", true)]
     [InlineData("test-b", false)]
-    public static void MatchesIdentity_ProfileToken_ExpectOnlyBoundCloudUser(string cloudUserId, bool expected)
+    [InlineData(null, false)]
+    public static void MatchesIdentity_SavedCloudUid_ExpectOnlyExactMatch(string? savedCloudUid, bool expected)
     {
-        using var document = JsonDocument.Parse("""{"identity":{"cloud_uid":"test-a"}}""");
+        var identity = new YandexConnectIdentity(YandexConnectStatus.Success, "test-a");
 
-        Assert.Equal(expected, YandexConnectService.MatchesIdentity(document.RootElement, cloudUserId));
+        Assert.Equal(expected, identity.Matches(savedCloudUid));
+    }
+
+    [Fact]
+    public static void MatchesIdentity_MissingCloudUid_ExpectNoMatch()
+    {
+        var identity = new YandexConnectIdentity(YandexConnectStatus.Success);
+
+        Assert.False(identity.Matches("test-a"));
     }
 
     [Fact]
@@ -90,9 +147,9 @@ public static class YandexConnectServiceTest
         Assert.Equal("Test page\n\nAllowed text", YandexConnectService.GetPageText(result));
     }
 
-    private static ChatUpdate CreateUpdate(long senderId, BotChatType chatType, bool includeSender = true)
+    private static ChatUpdate CreateUpdate(long senderId, BotChatType chatType, bool includeSender = true, bool isBot = false)
     {
-        var user = new BotUser(id: senderId, isBot: false, firstName: "Test");
+        var user = new BotUser(id: senderId, isBot: isBot, firstName: "Test");
         var chat = new BotChat(id: 10, type: chatType);
         return new(updateId: 1, user: user, chat: chat)
         {

@@ -23,26 +23,7 @@ internal static partial class AgentOptionReader
             throw new InvalidOperationException($"{section.Path}:YcExecutable must be an absolute path.");
         }
 
-        var usersSection = section.GetSection("Users");
-        var users = usersSection.GetChildren().Select(static user =>
-        {
-            if (long.TryParse(user["TelegramUserId"], out var telegramUserId) is false || telegramUserId <= 0)
-            {
-                throw new InvalidOperationException($"{user.Path}:TelegramUserId must be a positive Telegram sender ID.");
-            }
-
-            return new YandexConnectUser(telegramUserId, RequireYandexValue(user, "Profile"), RequireYandexValue(user, "CloudUserId"));
-        }).ToArray();
-
-        if (users.Length is not 2 ||
-            users[0].TelegramUserId == users[1].TelegramUserId ||
-            string.Equals(users[0].Profile, users[1].Profile, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(users[0].CloudUserId, users[1].CloudUserId, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException($"{usersSection.Path} must define two distinct Telegram users, CLI profiles, and Yandex user IDs.");
-        }
-
-        return new(organizationId, executable, wikiRead, users) { Connect = ReadYandexConnectEndpoint(section.GetSection("Connect")) };
+        return new(organizationId, executable, wikiRead) { Connect = ReadYandexConnectEndpoint(section.GetSection("Connect")) };
     }
 
     private static YandexConnectEndpoint? ReadYandexConnectEndpoint(IConfigurationSection section)

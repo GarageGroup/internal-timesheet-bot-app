@@ -12,9 +12,9 @@ internal sealed class YandexConnectCommand(YandexConnectOption? yandex, YandexCo
         ChatCommandRequest<YandexConnectCommandIn, Unit> request, CancellationToken cancellationToken)
     {
         var context = request.Context;
-        if (connections is not null && YandexConnectService.FindUser(yandex, context.Update) is { } user)
+        if (connections is not null && YandexConnectService.FindSenderId(yandex, context.Update) is { } userId)
         {
-            await SendButtonAsync(context, connections, user, cancellationToken).ConfigureAwait(false);
+            await SendButtonAsync(context, connections, userId, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -26,11 +26,11 @@ internal sealed class YandexConnectCommand(YandexConnectOption? yandex, YandexCo
         return context.CreateCompleteResult<Unit>(default);
     }
 
-    internal static async Task SendButtonAsync(IChatContext context, YandexConnectStore store, YandexConnectUser user, CancellationToken cancellationToken)
+    internal static async Task SendButtonAsync(IChatContext context, YandexConnectStore store, long userId, CancellationToken cancellationToken)
     {
         var localizer = context.GetLocalizer(AgentMessageResource.BaseName);
         var locale = AgentSignInPage.GetLocale(context.Update.Message?.From?.LanguageCode ?? CultureInfo.CurrentUICulture.Name);
-        var link = await store.CreateLinkAsync(user.TelegramUserId, context.Update.Chat.Id, locale, cancellationToken).ConfigureAwait(false);
+        var link = await store.CreateLinkAsync(userId, context.Update.Chat.Id, locale, cancellationToken).ConfigureAwait(false);
         _ = await context.Api.SendMessageAsync(new(localizer["YandexConnectPrompt"])
         {
             DisableWebPagePreview = true,

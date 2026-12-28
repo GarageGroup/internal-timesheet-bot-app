@@ -2,9 +2,9 @@
 
 ## Yandex connection and Wiki pilot
 
-In the dev bot, send `/wiki team/project/page` in your private chat to read a Yandex Wiki page by slug. Only the two configured Telegram sender IDs can use the command. The command calls the selected Wiki MCP read tool directly and sends the page as text in the same chat.
+In the dev bot, send `/wiki team/project/page` in your private chat to read a Yandex Wiki page by slug. Any Telegram sender who has connected their Yandex account can use the command in a private chat with the bot. The command calls the selected Wiki MCP read tool directly and sends the page as text in the same chat.
 
-To enroll from Telegram, install [Connect Yandex 0.2.0](src/YandexConnectHelper/README.md), open a private chat with the Test bot, and send `/wikiconnect`. Tap **Connect Yandex**, open the desktop app from the browser, and complete corporate SSO. Azure runs `yc`, initializes file-backed DPoP, verifies the account against the Telegram sender's configured Yandex identity, and sends confirmation to the private chat.
+To enroll from Telegram, install [Connect Yandex 0.2.0](src/YandexConnectHelper/README.md), open a private chat with the Test bot, and send `/wikiconnect`. Tap **Connect Yandex**, open the desktop app from the browser, and complete corporate SSO. Azure runs `yc` with an automatically generated profile `tg-<Telegram sender ID>`, initializes file-backed DPoP, reads the signed-in account's `identity.cloud_uid` from the Wiki current-user endpoint, stores it in the `TimesheetBotYandexConnect` table, and sends confirmation to the private chat.
 
 Configure the dev deployment with these settings. Omit the `Agent:Yandex` section to disable the pilot.
 
@@ -12,12 +12,6 @@ Configure the dev deployment with these settings. Omit the `Agent:Yandex` sectio
 Agent__Yandex__OrganizationId=<Yandex Cloud organization ID>
 Agent__Yandex__YcExecutable=<absolute path to yc or yc.exe>
 Agent__Yandex__Wiki__PageReadTool=<exact MCP page-details read tool name from Inspector>
-Agent__Yandex__Users__0__TelegramUserId=<first Telegram sender ID>
-Agent__Yandex__Users__0__Profile=wiki-a
-Agent__Yandex__Users__0__CloudUserId=<first user's identity.cloud_uid>
-Agent__Yandex__Users__1__TelegramUserId=<second Telegram sender ID>
-Agent__Yandex__Users__1__Profile=wiki-b
-Agent__Yandex__Users__1__CloudUserId=<second user's identity.cloud_uid>
 Agent__Yandex__Connect__PublicOrigin=https://func-internal-gtimesheet-test.azurewebsites.net
 Agent__Yandex__Connect__FederationId=<existing Yandex SAML federation ID>
 Agent__Yandex__Connect__CredentialDirectory=<private absolute directory on persistent Azure storage>
@@ -25,13 +19,13 @@ Agent__Yandex__Connect__CredentialDirectory=<private absolute directory on persi
 
 For Test the release script maps these settings from the GitHub Environment `Test` variables:
 `YANDEX_ORGANIZATION_ID`, `YANDEX_YC_EXECUTABLE`, `YANDEX_WIKI_PAGE_READ_TOOL`, `YANDEX_CONNECT_PUBLIC_ORIGIN`,
-`YANDEX_CONNECT_FEDERATION_ID`, `YANDEX_CONNECT_CREDENTIAL_DIRECTORY`, and per user
-`YANDEX_USER_<i>_TELEGRAM_ID`, `YANDEX_USER_<i>_PROFILE`, `YANDEX_USER_<i>_CLOUD_USER_ID` with consecutive
-indices starting at 0. A release applies them automatically. An empty or missing `YANDEX_ORGANIZATION_ID`
+`YANDEX_CONNECT_FEDERATION_ID`, `YANDEX_CONNECT_CREDENTIAL_DIRECTORY`. A release applies them automatically. An empty or missing `YANDEX_ORGANIZATION_ID`
 leaves the pilot disabled: the next release deletes the previously set `Agent__Yandex__*` settings
 from the Function App, so turning the pilot off is clearing the variables and running a release.
 
-Select the page-details tool that accepts a `slug` and returns the page's JSON `content`. Verify the tool in Inspector before adding its name. Get each `CloudUserId` from the [Wiki current-user endpoint](https://yandex.ru/support/wiki/ru/api-ref/users/users__me) using that person's IAM token and the same organization ID. Keep the profile credentials in the CLI store. The bot obtains IAM tokens on demand and checks the Yandex user identity before opening a Wiki MCP session.
+No per-user settings are needed: the Telegram-to-Yandex mapping is automatic. The first `/wikiconnect` of a Telegram sender creates the CLI profile `tg-<Telegram sender ID>` on the worker, and after the browser sign-in the bot saves the account's `identity.cloud_uid` and `username` to the `TimesheetBotYandexConnect` table row `user-<Telegram sender ID>` next to the credential directory ID. Every `/wiki` read obtains an IAM token for that profile and re-checks `identity.cloud_uid` against the stored value before opening a Wiki MCP session; a mismatch or a missing connection asks the sender to connect again.
+
+Select the page-details tool that accepts a `slug` and returns the page's JSON `content`. Verify the tool in Inspector before adding its name. The bot obtains IAM tokens on demand and checks the Yandex user identity before opening a Wiki MCP session.
 
 For deployment, the Linux Functions worker needs `yc`, util-linux `script`, the existing `Agent:SignIn:TokenEncryptionKey`, and write access to its Azure Tables storage and private credential directory. The credential directory must outlive a worker restart and be accessible to any worker that handles a subsequent Yandex request. The launch URL must match the helper's configured HTTPS origin. Apply the settings to Test along with the updated Functions package before testing. The existing Yandex federation supplies browser sign-in. [Yandex CLI sign-in and DPoP documentation](https://yandex.cloud/en/docs/cli/operations/authentication/auth-without-gui#example-of-authenticating-over-an-ssh-tunnel), [DPoP setup](https://yandex.cloud/en/docs/iam/concepts/authorization/refresh-token#token-dpop-init).
 

@@ -18,9 +18,9 @@ internal sealed class WikiReadCommand(YandexConnectService yandex, YandexConnect
         var localizer = context.GetLocalizer(AgentMessageResource.BaseName);
 
         if (reply.Status == YandexConnectStatus.Reconnect && connections is not null &&
-            YandexConnectService.FindUser(option, context.Update) is { } user)
+            YandexConnectService.FindSenderId(option, context.Update) is { } userId)
         {
-            await YandexConnectCommand.SendButtonAsync(context, connections, user, cancellationToken).ConfigureAwait(false);
+            await YandexConnectCommand.SendButtonAsync(context, connections, userId, cancellationToken).ConfigureAwait(false);
             return context.CreateCompleteResult<Unit>(default);
         }
 

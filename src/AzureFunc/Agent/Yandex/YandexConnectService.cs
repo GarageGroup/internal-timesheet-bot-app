@@ -25,8 +25,7 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
 
     internal async Task<YandexConnectReply> ReadAsync(ChatUpdate update, string? slug, CancellationToken cancellationToken)
     {
-        var user = FindUser(option, update);
-        if (user is null || option is null || tokens is null)
+        if (FindSenderId(option, update) is not long senderId || option is null || tokens is null)
         {
             return new(YandexConnectStatus.Unavailable);
         }
@@ -43,18 +42,29 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
 
         try
         {
-            var home = connections is null ? null : await connections.GetCredentialHomeAsync(user.TelegramUserId, requestToken).ConfigureAwait(false);
-            var token = await tokens.GetAsync(user.Profile, requestToken, home).ConfigureAwait(false);
+            var connection = connections is null ? null : await connections.GetConnectionAsync(senderId, requestToken).ConfigureAwait(false);
+            if (connection is null)
+            {
+                // No active binding yet: the command offers the Connect Yandex button instead.
+                return new(YandexConnectStatus.Reconnect);
+            }
+
+            var token = await tokens.GetAsync(YandexConnectStore.GetProfileName(senderId), requestToken, connection.Home).ConfigureAwait(false);
             if (token is null)
             {
                 return new(YandexConnectStatus.Reconnect);
             }
 
             using var httpClient = new HttpClient(httpHandler, disposeHandler: false);
-            var identityStatus = await VerifyIdentityAsync(httpClient, option, user, token, requestToken).ConfigureAwait(false);
-            if (identityStatus is not YandexConnectStatus.Success)
+            var identity = await ReadIdentityAsync(httpClient, option, token, requestToken).ConfigureAwait(false);
+            if (identity.Status is not YandexConnectStatus.Success)
             {
-                return new(identityStatus);
+                return new(identity.Status);
+            }
+
+            if (identity.Matches(connection.CloudUid) is false)
+            {
+                return new(YandexConnectStatus.Reconnect);
             }
 
             var transport = new HttpClientTransport(
@@ -100,7 +110,8 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
         }
     }
 
-    internal static YandexConnectUser? FindUser(YandexConnectOption? option, ChatUpdate update)
+    // Any Telegram sender in a private chat with the bot can use the pilot; the user list is not configured.
+    internal static long? FindSenderId(YandexConnectOption? option, ChatUpdate update)
     {
         if (option is null || update.Chat.Type is not BotChatType.Private ||
             update.Message is not { From: { IsBot: false } sender } message ||
@@ -109,7 +120,7 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
             return null;
         }
 
-        return option.Users.FirstOrDefault(user => user.TelegramUserId == sender.Id);
+        return sender.Id;
     }
 
     internal static bool IsPageReadTool(string name, Tool tool)
@@ -141,8 +152,8 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
         httpHandler.Dispose();
     }
 
-    internal static async Task<YandexConnectStatus> VerifyIdentityAsync(
-        HttpClient httpClient, YandexConnectOption yandex, YandexConnectUser user, string token, CancellationToken cancellationToken)
+    internal static async Task<YandexConnectIdentity> ReadIdentityAsync(
+        HttpClient httpClient, YandexConnectOption yandex, string token, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, IdentityEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -151,24 +162,41 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
         using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.IsSuccessStatusCode is false)
         {
-            return response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            return new(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                 ? YandexConnectStatus.Reconnect
-                : YandexConnectStatus.Failed;
+                : YandexConnectStatus.Failed);
         }
 
         using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return MatchesIdentity(document.RootElement, user.CloudUserId) ? YandexConnectStatus.Success : YandexConnectStatus.Reconnect;
+        var identity = ParseIdentity(document.RootElement);
+        return identity.CloudUid is { Length: > 0 } cloudUid
+            ? new(YandexConnectStatus.Success, cloudUid, identity.Username)
+            : new(YandexConnectStatus.Reconnect);
     }
 
-    internal static bool MatchesIdentity(JsonElement user, string cloudUserId)
-        =>
-        user.ValueKind is JsonValueKind.Object &&
-        user.TryGetProperty("identity", out var identity) &&
-        identity.ValueKind is JsonValueKind.Object &&
-        identity.TryGetProperty("cloud_uid", out var uid) &&
-        uid.ValueKind is JsonValueKind.String &&
-        string.Equals(uid.GetString(), cloudUserId, StringComparison.Ordinal);
+    // The Wiki current-user response keeps the Yandex login in "username" and the cloud identity in "identity.cloud_uid".
+    // Empty values are treated as missing: the API schema allows null and empty strings.
+    internal static (string? CloudUid, string? Username) ParseIdentity(JsonElement user)
+    {
+        string? cloudUid = null;
+        string? username = null;
+        if (user.ValueKind is JsonValueKind.Object)
+        {
+            if (user.TryGetProperty("identity", out var identity) && identity.ValueKind is JsonValueKind.Object &&
+                identity.TryGetProperty("cloud_uid", out var uid) && uid.ValueKind is JsonValueKind.String)
+            {
+                cloudUid = uid.GetString() is { Length: > 0 } value ? value : null;
+            }
+
+            if (user.TryGetProperty("username", out var login) && login.ValueKind is JsonValueKind.String)
+            {
+                username = login.GetString() is { Length: > 0 } value ? value : null;
+            }
+        }
+
+        return (cloudUid, username);
+    }
 
     private static string? ReadPageText(JsonElement page)
     {
@@ -192,6 +220,13 @@ internal enum YandexConnectStatus
     PageUnavailable,
     Failed,
     Success
+}
+
+internal sealed record class YandexConnectIdentity(YandexConnectStatus Status, string? CloudUid = null, string? Username = null)
+{
+    // A connected sender must present the exact cloud_uid stored in the active connection row.
+    internal bool Matches(string? cloudUid)
+        => CloudUid is { Length: > 0 } && string.Equals(CloudUid, cloudUid, StringComparison.Ordinal);
 }
 
 internal sealed record class YandexConnectReply(YandexConnectStatus Status, string? Text = null);

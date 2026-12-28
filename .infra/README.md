@@ -284,19 +284,20 @@ Yandex connection в корневом README). Все переменные ни�
 | `YANDEX_CONNECT_PUBLIC_ORIGIN` | HTTPS-origin Function App для launch URL хелпера |
 | `YANDEX_CONNECT_FEDERATION_ID` | ID существующей SAML-федерации Яндекса |
 | `YANDEX_CONNECT_CREDENTIAL_DIRECTORY` | Приватный абсолютный каталог учётных данных на персистентном хранилище воркера |
-| `YANDEX_USER_<i>_TELEGRAM_ID` | Telegram sender ID пользователя пилота |
-| `YANDEX_USER_<i>_PROFILE` | Имя профиля пользователя в CLI-хранилище `yc` |
-| `YANDEX_USER_<i>_CLOUD_USER_ID` | `identity.cloud_uid` пользователя, по которому проверяется личность |
 
-Индексы пользователей идут подряд с 0; если индекс задан, обязательны все три переменные, иначе шаг настроек
-завершается ошибкой `Missing YANDEX_USER_<i>_...`. Пилот без пользователей (нет `YANDEX_USER_0_*`) тоже
-ошибка: включённый пилот без пользователей бессмысленен. При пустом `YANDEX_ORGANIZATION_ID` скрипт удаляет
-из Function App все ранее выставленные настройки `Agent__Yandex__*`, поэтому отключение пилота — очистить
-переменные в Environment и выкатить релиз.
+Переменных на отдельных сотрудников нет: сопоставление Telegram-пользователя и аккаунта Яндекса выполняется
+автоматически. При первом `/wikiconnect` бот сам создаёт профиль `yc` с именем `tg-<Telegram ID>`, а после
+входа сохраняет `identity.cloud_uid` (и `username`) из ответа `/v1/users/me` в строку `user-<Telegram ID>`
+таблицы `TimesheetBotYandexConnect` и при каждом чтении `/wiki` сверяет `cloud_uid` токена с сохранённым
+значением.
+
+При пустом `YANDEX_ORGANIZATION_ID` скрипт удаляет из Function App все ранее выставленные настройки
+`Agent__Yandex__*` (включая устаревшие `Agent__Yandex__Users__*` прежних релизов), поэтому отключение
+пилота — очистить переменные в Environment и выкатить релиз.
 
 `publish.yml` и `deploy.yml` передают в скрипт настроек все variables выбранного Environment автоматически,
-поэтому любые `YANDEX_USER_<i>_*` подхватываются без правок workflow. `install.yml` перечисляет переменные
-явно и передаёт индексы 0 и 1.
+поэтому изменения переменных выше подхватываются без правок workflow. `install.yml` перечисляет переменные
+явно.
 
 #### Системный промпт
 

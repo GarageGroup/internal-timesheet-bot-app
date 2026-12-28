@@ -12,6 +12,8 @@ namespace GarageGroup.Internal.Timesheet;
 
 internal sealed record class YandexConnectRuntime(YandexConnectStore? Store);
 
+internal sealed record class YandexConnection(string Home, string? CloudUid);
+
 internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClient table, IAgentTokenProtector protector)
 {
     internal const string TableName = "TimesheetBotYandexConnect";
@@ -69,11 +71,11 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
         }
     }
 
-    internal async Task<string?> GetCredentialHomeAsync(long userId, CancellationToken cancellationToken)
+    internal async Task<YandexConnection?> GetConnectionAsync(long userId, CancellationToken cancellationToken)
     {
         var row = await ReadAsync(ConnectionKey(userId), cancellationToken).ConfigureAwait(false);
         var id = row?.GetString("HomeId");
-        return IsId(id) ? GetHome(id!) : null;
+        return IsId(id) is false ? null : new(GetHome(id!), row!.GetString("CloudUid"));
     }
 
     internal string GetHome(string id)
@@ -82,6 +84,16 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
     internal async Task ActivateAsync(TableEntity session, CancellationToken cancellationToken)
     {
         var active = new TableEntity(Partition, ConnectionKey(GetUserId(session))) { ["HomeId"] = session.RowKey };
+        if (session.GetString("CloudUid") is { Length: > 0 } cloudUid)
+        {
+            active["CloudUid"] = cloudUid;
+        }
+
+        if (session.GetString("Username") is { Length: > 0 } username)
+        {
+            active["Username"] = username;
+        }
+
         ClearSensitive(session);
         session["Status"] = Connected;
         _ = await table.SubmitTransactionAsync(
@@ -106,6 +118,8 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
 
     internal static long GetUserId(TableEntity row) => row.GetInt64("UserId")!.Value;
 
+    internal static string GetProfileName(long userId) => "tg-" + userId.ToString(CultureInfo.InvariantCulture);
+
     internal static string CreateSecret() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
     internal static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -117,5 +131,7 @@ internal sealed class YandexConnectStore(YandexConnectEndpoint option, TableClie
         => IsLive(row) && IsId(secret) && row!.GetString("HelperHash") is { } expected &&
             CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(Hash(secret!)));
 
+    // The active row "user-<TelegramId>" keeps the enrollment home ID and the Yandex identity (cloud_uid and
+    // username) that the Wiki current-user endpoint returned when the user connected.
     private static string ConnectionKey(long userId) => "user-" + userId.ToString(CultureInfo.InvariantCulture);
 }
