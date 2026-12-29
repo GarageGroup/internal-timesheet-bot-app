@@ -13,7 +13,7 @@ namespace GarageGroup.Internal.Timesheet;
 
 internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexConnectOption yandex, IBotApi bot, ILogger logger)
 {
-    private static readonly ResourceManager Messages = new(AgentMessageResource.BaseName, typeof(AgentMessageResource).Assembly);
+    private static readonly ResourceManager Messages = new("GarageGroup.Internal.Timesheet.Resources.AgentMessage", typeof(AgentMessageResource).Assembly);
 
     internal async Task RunAsync(string id, CancellationToken cancellationToken)
     {

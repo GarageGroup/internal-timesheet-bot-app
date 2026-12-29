@@ -21,7 +21,7 @@ namespace GarageGroup.Internal.Timesheet;
 public static class YandexConnectFunctions
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly ResourceManager Messages = new(AgentMessageResource.BaseName, typeof(AgentMessageResource).Assembly);
+    private static readonly ResourceManager Messages = new("GarageGroup.Internal.Timesheet.Resources.AgentMessage", typeof(AgentMessageResource).Assembly);
 
     [Function(nameof(YandexConnectLaunch))]
     public static async Task<HttpResponseData> YandexConnectLaunch(
