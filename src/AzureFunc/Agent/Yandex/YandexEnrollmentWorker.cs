@@ -80,7 +80,7 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
         }
         catch (Exception exception)
         {
-            logger.LogWarning("Yandex enrollment ended before confirmation ({FailureType})", exception.GetType().Name);
+            logger.LogWarning("Yandex enrollment ended before confirmation ({FailureType}): {FailureMessage}", exception.GetType().Name, exception.Message);
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             try
             {

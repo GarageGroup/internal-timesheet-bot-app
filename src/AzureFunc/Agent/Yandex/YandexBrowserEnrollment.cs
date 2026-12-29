@@ -80,8 +80,8 @@ internal static partial class YandexEnrollmentCli
 
     private static readonly (string Prompt, string Answer)[] SignInPrompts =
     [
-        ("re-initialize this profile", "1"),
         ("press 'enter' to continue", ""),
+        ("configure a default Compute zone", "n"),
         ("configure a default Yandex Compute Cloud availability zone", "n")
     ];
 
@@ -114,6 +114,7 @@ internal static partial class YandexEnrollmentCli
     private static async Task RunAsync(
         string executable, string[] arguments, string home, string? browserDirectory, (string Prompt, string Answer)[] prompts, CancellationToken cancellationToken)
     {
+        var authorizationFile = browserDirectory is null ? null : Path.Combine(browserDirectory, "authorization");
         var startInfo = new ProcessStartInfo(prompts.Length == 0 ? executable : "script")
         {
             UseShellExecute = false,
@@ -143,7 +144,7 @@ internal static partial class YandexEnrollmentCli
             {
                 process.StandardInput.Close();
             }
-            await AnswerPromptsAsync(process, prompts, cancellationToken).ConfigureAwait(false);
+            await AnswerPromptsAsync(process, prompts, authorizationFile, cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             await errors.ConfigureAwait(false);
             if (process.ExitCode != 0)
@@ -167,7 +168,7 @@ internal static partial class YandexEnrollmentCli
         }
     }
 
-    private static async Task AnswerPromptsAsync(Process process, (string Prompt, string Answer)[] prompts, CancellationToken cancellationToken)
+    private static async Task AnswerPromptsAsync(Process process, (string Prompt, string Answer)[] prompts, string? authorizationFile, CancellationToken cancellationToken)
     {
         var buffer = new char[1024];
         var answered = new bool[prompts.Length];
@@ -179,6 +180,16 @@ internal static partial class YandexEnrollmentCli
             {
                 window = window[^4096..];
             }
+
+            // The CLI prints the authorization URL to the console: keep it even when the browser opener is not our stub.
+            if (authorizationFile is not null && File.Exists(authorizationFile) is false &&
+                AuthorizationUrl().Match(window) is { Success: true } url)
+            {
+                var temporary = authorizationFile + ".tmp";
+                await File.WriteAllTextAsync(temporary, url.Value, cancellationToken).ConfigureAwait(false);
+                File.Move(temporary, authorizationFile, overwrite: true);
+            }
+
             for (var index = 0; index < prompts.Length; index++)
             {
                 if (answered[index] is false && window.Contains(prompts[index].Prompt, StringComparison.OrdinalIgnoreCase))
@@ -192,18 +203,34 @@ internal static partial class YandexEnrollmentCli
             var numeric = window.IndexOf(NumericPrompt, StringComparison.OrdinalIgnoreCase);
             if (numeric >= 0)
             {
-                var existing = ExistingCloudOrFolder().Match(window[..numeric]);
-                if (existing.Success is false)
+                var prefix = window[..numeric];
+                string choice;
+                if (prefix.Contains("Pick desired action", StringComparison.OrdinalIgnoreCase) ||
+                    prefix.Contains("re-initialize", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidOperationException("The Yandex CLI did not offer an existing cloud or folder.");
+                    // The first choice of yc init is the profile action: pick re-initialize to reuse the prepared profile.
+                    choice = "1";
+                }
+                else
+                {
+                    var existing = ExistingCloudOrFolder().Match(prefix);
+                    if (existing.Success is false)
+                    {
+                        throw new InvalidOperationException("The Yandex CLI did not offer an existing cloud or folder.");
+                    }
+
+                    choice = existing.Groups[1].Value;
                 }
 
-                await process.StandardInput.WriteLineAsync(existing.Groups[1].Value.AsMemory(), cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.WriteLineAsync(choice.AsMemory(), cancellationToken).ConfigureAwait(false);
                 await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
                 window = window[(numeric + NumericPrompt.Length)..];
             }
         }
     }
+
+    [GeneratedRegex(@"https://auth\.yandex\.cloud/oauth/authorize\?[^\s\x1B\x07""']+")]
+    private static partial Regex AuthorizationUrl();
 
     [GeneratedRegex(@"(?m)^[\t ]*\[([1-9][0-9]*)\][^\r\n]*\(id = [a-z0-9]+\)[\t ]*\r?$")]
     private static partial Regex ExistingCloudOrFolder();
