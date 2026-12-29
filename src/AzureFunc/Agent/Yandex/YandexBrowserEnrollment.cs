@@ -181,6 +181,9 @@ internal static partial class YandexEnrollmentCli
                 window = window[^4096..];
             }
 
+            // An interactive terminal (script) enables colors: strip the escape sequences before matching the prompts and choices.
+            window = AnsiEscape().Replace(window, string.Empty);
+
             // The CLI prints the authorization URL to the console: keep it even when the browser opener is not our stub.
             if (authorizationFile is not null && File.Exists(authorizationFile) is false &&
                 AuthorizationUrl().Match(window) is { Success: true } url)
@@ -214,12 +217,19 @@ internal static partial class YandexEnrollmentCli
                 else
                 {
                     var existing = ExistingCloudOrFolder().Match(prefix);
-                    if (existing.Success is false)
+                    if (existing.Success)
+                    {
+                        choice = existing.Groups[1].Value;
+                    }
+                    else if (prefix.Contains("[1]", StringComparison.Ordinal))
+                    {
+                        // The list has another layout: the first offered item is fine for the pilot.
+                        choice = "1";
+                    }
+                    else
                     {
                         throw new InvalidOperationException("The Yandex CLI did not offer an existing cloud or folder.");
                     }
-
-                    choice = existing.Groups[1].Value;
                 }
 
                 await process.StandardInput.WriteLineAsync(choice.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -232,7 +242,10 @@ internal static partial class YandexEnrollmentCli
     [GeneratedRegex(@"https://auth\.yandex\.cloud/oauth/authorize\?[^\s\x1B\x07""']+")]
     private static partial Regex AuthorizationUrl();
 
-    [GeneratedRegex(@"(?m)^[\t ]*\[([1-9][0-9]*)\][^\r\n]*\(id = [a-z0-9]+\)[\t ]*\r?$")]
+    [GeneratedRegex(@"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])")]
+    private static partial Regex AnsiEscape();
+
+    [GeneratedRegex(@"(?m)^[\t ]*\[([1-9][0-9]*)\][^\r\n]*\(id = [a-z0-9]+\)")]
     private static partial Regex ExistingCloudOrFolder();
 
     private static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
