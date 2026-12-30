@@ -47,7 +47,7 @@ internal sealed class YandexEnrollmentWorker(YandexConnectStore store, YandexCon
 
             var finished = await AuthorizeAsync(id, profile, home, browserDirectory.FullName, stop).ConfigureAwait(false);
             await YandexEnrollmentCli.InitializeDpopAsync(yandex.YcExecutable, profile, home, stop).ConfigureAwait(false);
-            using var provider = new YandexCliTokenProvider(yandex.YcExecutable);
+            using var provider = new YandexCliTokenProvider(yandex.YcExecutable, logger);
             var token = await provider.GetAsync(profile, stop, home).ConfigureAwait(false);
             using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
             if (token is null)
