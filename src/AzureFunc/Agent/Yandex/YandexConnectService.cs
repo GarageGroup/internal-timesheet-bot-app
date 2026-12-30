@@ -19,10 +19,7 @@ internal sealed class YandexConnectService(YandexConnectOption? option, ILogger<
 {
     private static readonly Uri McpEndpoint = new("https://mcp.wiki.yandex.net");
     private static readonly Uri IdentityEndpoint = new("https://api.wiki.yandex.net/v1/users/me");
-
-    // Diagnostic value for the hung Yandex CLI investigation (2026-12): the longer window lets the
-    // CLI finish or fail on its own and captures its exit code and stderr in the log.
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(45);
 
     private readonly HttpClientHandler httpHandler = new() { AllowAutoRedirect = false, UseCookies = false };
     private readonly YandexCliTokenProvider? tokens = option is null ? null : new(option.YcExecutable, logger);

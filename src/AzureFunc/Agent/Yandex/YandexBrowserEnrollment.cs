@@ -108,8 +108,18 @@ internal static partial class YandexEnrollmentCli
     internal static Task SignInAsync(string executable, string profile, string federationId, string home, string browserDirectory, CancellationToken cancellationToken)
         => RunAsync(executable, ["init", "--profile", profile, "--federation-id", federationId], home, browserDirectory, SignInPrompts, cancellationToken);
 
-    internal static Task InitializeDpopAsync(string executable, string profile, string home, CancellationToken cancellationToken)
-        => RunAsync(executable, ["init", "--profile", profile, "--dpop"], home, null, DpopPrompts, cancellationToken);
+    internal static async Task InitializeDpopAsync(string executable, string profile, string home, CancellationToken cancellationToken)
+    {
+        await RunAsync(executable, ["init", "--profile", profile, "--dpop"], home, null, DpopPrompts, cancellationToken).ConfigureAwait(false);
+
+        // The CLI stores the chosen method in .authmethod: the file-system keys are required to refresh the token.
+        var authMethod = Path.Combine(home, ".config", "yandex-cloud", ".authmethod");
+        if (File.Exists(authMethod) is false ||
+            string.Equals((await File.ReadAllTextAsync(authMethod, cancellationToken).ConfigureAwait(false)).Trim(), "file-system", StringComparison.OrdinalIgnoreCase) is false)
+        {
+            throw new InvalidOperationException("The Yandex CLI did not enable the file-system DPOP method.");
+        }
+    }
 
     private static async Task RunAsync(
         string executable, string[] arguments, string home, string? browserDirectory, (string Prompt, string Answer)[] prompts, CancellationToken cancellationToken)
@@ -207,36 +217,44 @@ internal static partial class YandexEnrollmentCli
             if (numeric >= 0)
             {
                 var prefix = window[..numeric];
-                string choice;
-                if (prefix.Contains("Pick desired action", StringComparison.OrdinalIgnoreCase) ||
-                    prefix.Contains("re-initialize", StringComparison.OrdinalIgnoreCase))
-                {
-                    // The first choice of yc init is the profile action: pick re-initialize to reuse the prepared profile.
-                    choice = "1";
-                }
-                else
-                {
-                    var existing = ExistingCloudOrFolder().Match(prefix);
-                    if (existing.Success)
-                    {
-                        choice = existing.Groups[1].Value;
-                    }
-                    else if (prefix.Contains("[1]", StringComparison.Ordinal))
-                    {
-                        // The list has another layout: the first offered item is fine for the pilot.
-                        choice = "1";
-                    }
-                    else
-                    {
-                        throw new InvalidOperationException("The Yandex CLI did not offer an existing cloud or folder.");
-                    }
-                }
-
+                var choice = SelectNumericChoice(prefix);
                 await process.StandardInput.WriteLineAsync(choice.AsMemory(), cancellationToken).ConfigureAwait(false);
                 await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
                 window = window[(numeric + NumericPrompt.Length)..];
             }
         }
+    }
+
+    // Chooses the numeric answer for a "please enter your numeric choice" prompt from the console output before it.
+    internal static string SelectNumericChoice(string prefix)
+    {
+        if (prefix.Contains("Pick desired action", StringComparison.OrdinalIgnoreCase) ||
+            prefix.Contains("re-initialize", StringComparison.OrdinalIgnoreCase))
+        {
+            // The first choice of yc init is the profile action: pick re-initialize to reuse the prepared profile.
+            return "1";
+        }
+
+        var existing = ExistingCloudOrFolder().Match(prefix);
+        if (existing.Success)
+        {
+            return existing.Groups[1].Value;
+        }
+
+        if (prefix.Contains("DPOP authentication method", StringComparison.OrdinalIgnoreCase))
+        {
+            // The CLI offers the DPoP methods as a list: only file-system issues the refresh token.
+            var fileSystem = FileSystemDpopChoice().Match(prefix);
+            return fileSystem.Success ? fileSystem.Groups[1].Value : "2";
+        }
+
+        if (prefix.Contains("[1]", StringComparison.Ordinal))
+        {
+            // The list has another layout: the first offered item is fine for the pilot.
+            return "1";
+        }
+
+        throw new InvalidOperationException("The Yandex CLI did not offer an existing cloud or folder.");
     }
 
     [GeneratedRegex(@"https://auth\.yandex\.cloud/oauth/authorize\?[^\s\x1B\x07""']+")]
@@ -247,6 +265,10 @@ internal static partial class YandexEnrollmentCli
 
     [GeneratedRegex(@"(?m)^[\t ]*\[([1-9][0-9]*)\][^\r\n]*\(id = [a-z0-9]+\)")]
     private static partial Regex ExistingCloudOrFolder();
+
+    // The file-system item of the DPOP method list: the line looks like " [2] file-system".
+    [GeneratedRegex(@"(?mi)^[\t ]*\[([1-9][0-9]*)\][\t ]*file-system[\t ]*\r?$")]
+    private static partial Regex FileSystemDpopChoice();
 
     private static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
 }
